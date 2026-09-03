@@ -60,10 +60,10 @@ echo 'class Dog{} var d=Dog(); d.name="Buddy"; print d.name;' > myscript.lox
 
 Before: Every time you ask `f.x`, the interpreter digs through a big table to find the answer.
 
-After: First time asks `f.x` → digs through table, finds answer, writes it on a sticky note. Second time asks `f.x` → looks at sticky note, gives answer immediately!
+After: First time asks `f.x` --> digs through table, finds answer, writes it on a sticky note. Second time asks `f.x` --> looks at sticky note, gives answer immediately!
 
 ### Test results
 
-- All 247 tests pass ✅
+- All 247 tests pass 
 - Cache works correctly with repeated property access
 - Cache updates when property values change

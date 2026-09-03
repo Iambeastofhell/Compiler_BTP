@@ -20,6 +20,13 @@ typedef struct {
 } CallFrame;
 
 typedef struct {
+  ObjClass* klass;
+  ObjString* name;
+  Value value;
+  bool valid;
+} MonomorphicCache;
+
+typedef struct {
   FILE* fout;
   FILE* ferr;
   ValueArray args;
@@ -40,6 +47,7 @@ typedef struct {
   ObjClass* stringClass;
 
   GC gc;
+  MonomorphicCache propertyCache;
 } VM;
 
 typedef enum {

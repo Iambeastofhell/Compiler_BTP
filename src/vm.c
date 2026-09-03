@@ -590,6 +590,8 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   initMapClass(vm);
   initStringClass(vm);
 
+  vm->propertyCache.valid = false;
+
   defineNative(vm, "argc", argcNative);
   defineNative(vm, "argv", argvNative);
   defineNative(vm, "ceil", ceilNative);
@@ -1071,10 +1073,21 @@ static InterpretResult run(VM* vm) {
           klass = vm->stringClass;
         } else if (IS_INSTANCE(receiver)) {
           ObjInstance* instance = AS_INSTANCE(peek(vm, 0));
+          if (vm->propertyCache.valid &&
+              vm->propertyCache.klass == instance->klass &&
+              vm->propertyCache.name == name) {
+            pop(vm); // Instance.
+            push(vm, vm->propertyCache.value);
+            NEXT;
+          }
           Value value;
           if (tableGet(&instance->fields, name, &value)) {
             pop(vm); // Instance.
             push(vm, value);
+            vm->propertyCache.klass = instance->klass;
+            vm->propertyCache.name = name;
+            vm->propertyCache.value = value;
+            vm->propertyCache.valid = true;
             NEXT;
           }
           klass = instance->klass;
@@ -1095,11 +1108,27 @@ static InterpretResult run(VM* vm) {
         }
 
         ObjInstance* instance = AS_INSTANCE(peek(vm, 1));
+        ObjString* name = READ_STRING();
+        if (vm->propertyCache.valid &&
+            vm->propertyCache.klass == instance->klass &&
+            vm->propertyCache.name == name) {
+          tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
+          vm->propertyCache.value = peek(vm, 0);
+          Value value = pop(vm);
+          pop(vm);
+          push(vm, value);
+          NEXT;
+        }
+
         tableSet(
-            &vm->gc, &instance->fields, READ_STRING(), peek(vm, 0));
+            &vm->gc, &instance->fields, name, peek(vm, 0));
         Value value = pop(vm);
         pop(vm);
         push(vm, value);
+        vm->propertyCache.klass = instance->klass;
+        vm->propertyCache.name = name;
+        vm->propertyCache.value = peek(vm, 0);
+        vm->propertyCache.valid = true;
         NEXT;
       }
       CASE(OP_GET_INDEX) {
