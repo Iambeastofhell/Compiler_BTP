@@ -103,3 +103,58 @@ After: First time asks `f.x` --> digs through table, finds answer, writes it on 
 - All 247 tests pass 
 - Cache works correctly with repeated property access
 - Cache updates when property values change
+
+
+# Polymorphic Caching in CloX VM
+
+## Overview
+
+Polymorphic caching is a VM optimization that makes repeated property lookups faster.
+
+Previously, CloX used a **monomorphic cache**, which could store only one `(class, property)` lookup at a time. We replaced it with a **polymorphic cache** that stores up to 4 entries.
+
+On each property access, the VM:
+
+1. Checks the cache for a matching `(class, property)` pair.
+2. Uses the cached value on a hit.
+3. Performs a normal lookup and updates the cache on a miss.
+4. Uses round-robin replacement when the cache is full.
+
+This allows property access to remain fast even when the same code works with objects from different classes.
+
+## Changes
+
+* Replaced `MonomorphicCache` with `PolymorphicCache` in `vm.h`.
+* Added `propertyCacheFind()` and `propertyCacheUpdate()` in `vm.c`.
+* Updated `OP_GET_PROPERTY` and `OP_SET_PROPERTY` to use the new cache.
+* Added tests for same-class and multi-class property access.
+
+## Files Changed
+
+| File            | Changes                        |
+| --------------- | ------------------------------ |
+| `src/vm.h`      | Added polymorphic cache        |
+| `src/vm.c`      | Cache logic and opcode updates |
+| `src/vm_test.c` | Added polymorphic cache tests  |
+
+## Build & Test
+
+```bash
+make
+make test
+./build/debug/vm_test PolyCache
+```
+
+For a release build:
+
+```bash
+make MODE=release
+```
+
+Other useful commands:
+
+```bash
+make cleanall
+make checkformat
+./build/debug/clox < script.lox
+```
