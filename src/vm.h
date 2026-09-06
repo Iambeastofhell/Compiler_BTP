@@ -19,12 +19,19 @@ typedef struct {
   Value* slots;
 } CallFrame;
 
+#define POLYMORPHIC_CACHE_SIZE 4
+
 typedef struct {
   ObjClass* klass;
   ObjString* name;
   Value value;
   bool valid;
-} MonomorphicCache;
+} CacheEntry;
+
+typedef struct {
+  CacheEntry entries[POLYMORPHIC_CACHE_SIZE];
+  int count;
+} PolymorphicCache;
 
 typedef struct {
   FILE* fout;
@@ -47,7 +54,7 @@ typedef struct {
   ObjClass* stringClass;
 
   GC gc;
-  MonomorphicCache propertyCache;
+  PolymorphicCache propertyCache;
 } VM;
 
 typedef enum {

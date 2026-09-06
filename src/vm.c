@@ -590,7 +590,7 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   initMapClass(vm);
   initStringClass(vm);
 
-  vm->propertyCache.valid = false;
+  vm->propertyCache.count = 0;
 
   defineNative(vm, "argc", argcNative);
   defineNative(vm, "argv", argvNative);
@@ -803,6 +803,36 @@ static void defineMethod(VM* vm, ObjString* name) {
   ObjClass* klass = AS_CLASS(peek(vm, 1));
   tableSet(&vm->gc, &klass->methods, name, method);
   pop(vm);
+}
+
+static int propertyCacheFind(VM* vm, ObjClass* klass,
+    ObjString* name) {
+  for (int i = 0; i < vm->propertyCache.count; i++) {
+    if (vm->propertyCache.entries[i].valid &&
+        vm->propertyCache.entries[i].klass == klass &&
+        vm->propertyCache.entries[i].name == name) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+static void propertyCacheUpdate(VM* vm, ObjClass* klass,
+    ObjString* name, Value value) {
+  int idx = propertyCacheFind(vm, klass, name);
+  if (idx != -1) {
+    vm->propertyCache.entries[idx].value = value;
+    return;
+  }
+  if (vm->propertyCache.count < POLYMORPHIC_CACHE_SIZE) {
+    idx = vm->propertyCache.count++;
+  } else {
+    idx = 0;
+  }
+  vm->propertyCache.entries[idx].klass = klass;
+  vm->propertyCache.entries[idx].name = name;
+  vm->propertyCache.entries[idx].value = value;
+  vm->propertyCache.entries[idx].valid = true;
 }
 
 static bool isFalsey(Value value) {
@@ -1073,21 +1103,17 @@ static InterpretResult run(VM* vm) {
           klass = vm->stringClass;
         } else if (IS_INSTANCE(receiver)) {
           ObjInstance* instance = AS_INSTANCE(peek(vm, 0));
-          if (vm->propertyCache.valid &&
-              vm->propertyCache.klass == instance->klass &&
-              vm->propertyCache.name == name) {
+          int cacheIdx = propertyCacheFind(vm, instance->klass, name);
+          if (cacheIdx != -1) {
             pop(vm); // Instance.
-            push(vm, vm->propertyCache.value);
+            push(vm, vm->propertyCache.entries[cacheIdx].value);
             NEXT;
           }
           Value value;
           if (tableGet(&instance->fields, name, &value)) {
             pop(vm); // Instance.
             push(vm, value);
-            vm->propertyCache.klass = instance->klass;
-            vm->propertyCache.name = name;
-            vm->propertyCache.value = value;
-            vm->propertyCache.valid = true;
+            propertyCacheUpdate(vm, instance->klass, name, value);
             NEXT;
           }
           klass = instance->klass;
@@ -1109,11 +1135,10 @@ static InterpretResult run(VM* vm) {
 
         ObjInstance* instance = AS_INSTANCE(peek(vm, 1));
         ObjString* name = READ_STRING();
-        if (vm->propertyCache.valid &&
-            vm->propertyCache.klass == instance->klass &&
-            vm->propertyCache.name == name) {
+        int cacheIdx = propertyCacheFind(vm, instance->klass, name);
+        if (cacheIdx != -1) {
           tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
-          vm->propertyCache.value = peek(vm, 0);
+          vm->propertyCache.entries[cacheIdx].value = peek(vm, 0);
           Value value = pop(vm);
           pop(vm);
           push(vm, value);
@@ -1125,10 +1150,7 @@ static InterpretResult run(VM* vm) {
         Value value = pop(vm);
         pop(vm);
         push(vm, value);
-        vm->propertyCache.klass = instance->klass;
-        vm->propertyCache.name = name;
-        vm->propertyCache.value = peek(vm, 0);
-        vm->propertyCache.valid = true;
+        propertyCacheUpdate(vm, instance->klass, name, peek(vm, 0));
         NEXT;
       }
       CASE(OP_GET_INDEX) {

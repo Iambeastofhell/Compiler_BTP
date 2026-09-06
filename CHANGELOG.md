@@ -1,6 +1,42 @@
 # CHANGELOG
 
-## Week 2 - Simple Monomorphic Cache
+## Week 3 - Polymorphic Caching
+
+### What did we build?
+
+We upgraded our **monomorphic cache** to a **polymorphic cache**! Think of it like upgrading from a single sticky note to a small notebook with 4 pages.
+
+### Imagine it like this...
+
+You have a toy box. Every time you want a toy, you have to dig through the whole box to find it. That takes time!
+
+A **monomorphic cache** was like a sticky note that could remember ONE toy's location. If you wanted a different toy, you had to dig again.
+
+A **polymorphic cache** is like a small notebook with 4 pages. Each page remembers a different toy's location. Next time you want any of those toys, you just flip to the right page and grab it — no digging needed!
+
+In our code, when accessing a property like `obj.x`, the VM now remembers answers for **up to 4 different (class, property name) pairs**. If you access `.x` on an `instance of A` and then on an `instance of B`, both are cached and served from memory — no expensive table lookup needed.
+
+### What files did we touch?
+
+- **`src/vm.h`** - Replaced `MonomorphicCache` with `PolymorphicCache`:
+  - `CacheEntry` struct: holds `klass`, `name`, `value`, `valid`
+  - `PolymorphicCache` struct: array of 4 `CacheEntry` + `count`
+  - `#define POLYMORPHIC_CACHE_SIZE 4`
+
+- **`src/vm.c`** - Added cache helpers and updated property opcodes:
+  - `propertyCacheFind()`: searches all cache entries for a matching (klass, name)
+  - `propertyCacheUpdate()`: updates existing entry or adds new one (round-robin)
+  - Updated `OP_GET_PROPERTY` and `OP_SET_PROPERTY` to use the multi-entry cache
+
+- **`src/vm_test.c`** - Added 2 test cases:
+  - `PolyCache/0`: Same class, multiple instances
+  - `PolyCache/1`: Different classes, same property name
+
+### Test results
+
+- All **726+ tests** pass
+- Polymorphic cache correctly handles multiple class types
+- Cache hits work for both same-class and different-class property accesses
 
 ### What did we build?
 

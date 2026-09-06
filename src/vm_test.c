@@ -2221,6 +2221,38 @@ VMCase maps[] = {
 
 VM_TEST(Maps, maps, 26);
 
+VMCase polyCache[] = {
+  // PolyCacheSameClass
+  // class A{} var a=A(); a.x=1; print a.x;
+  { INTERPRET_OK, "1\n", LIST(LitFun),
+      LIST(uint8_t, OP_CLASS, 0, 0, OP_DEFINE_GLOBAL, 0, 0,
+          OP_GET_GLOBAL, 0, 2, OP_CALL, 0, OP_DEFINE_GLOBAL, 0,
+          3, OP_GET_GLOBAL, 0, 4, OP_CONSTANT, 0, 6,
+          OP_SET_PROPERTY, 0, 5, OP_POP, OP_GET_GLOBAL, 0, 4,
+          OP_GET_PROPERTY, 0, 5, OP_PRINT, OP_NIL, OP_RETURN),
+      LIST(Lit, S("A"), S("A"), S("A"), S("a"), S("a"), S("x"),
+          N(1.0), S("a"), S("x")) },
+  // PolyCacheDifferentClasses
+  // class A{} var a=A(); a.x=1; class B{} var b=B(); b.x=2; print a.x; print b.x;
+  { INTERPRET_OK, "1\n2\n", LIST(LitFun),
+      LIST(uint8_t, OP_CLASS, 0, 0, OP_DEFINE_GLOBAL, 0, 0,
+          OP_GET_GLOBAL, 0, 2, OP_CALL, 0, OP_DEFINE_GLOBAL, 0,
+          3, OP_GET_GLOBAL, 0, 4, OP_CONSTANT, 0, 6,
+          OP_SET_PROPERTY, 0, 5, OP_POP, OP_CLASS, 0, 7,
+          OP_DEFINE_GLOBAL, 0, 8, OP_GET_GLOBAL, 0, 9,
+          OP_CALL, 0, OP_DEFINE_GLOBAL, 0, 10, OP_GET_GLOBAL, 0,
+          11, OP_CONSTANT, 0, 13, OP_SET_PROPERTY, 0, 12, OP_POP,
+          OP_GET_GLOBAL, 0, 4, OP_GET_PROPERTY, 0, 5, OP_PRINT,
+          OP_GET_GLOBAL, 0, 10, OP_GET_PROPERTY, 0, 12, OP_PRINT,
+          OP_NIL, OP_RETURN),
+      LIST(Lit, S("A"), S("A"), S("A"), S("a"), S("a"), S("x"),
+          N(1.0), S("B"), S("B"), S("B"), S("b"), S("b"),
+          S("x"), N(2.0), S("b"), S("x"), S("a"), S("x"),
+          S("b"), S("x")) },
+};
+
+VM_TEST(PolyCache, polyCache, 2);
+
 UTEST_STATE();
 
 int main(int argc, const char* argv[]) {
