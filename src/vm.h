@@ -20,6 +20,8 @@ typedef struct {
 } CallFrame;
 
 #define POLYMORPHIC_CACHE_SIZE 4
+#define HOT_THRESHOLD 50
+#define COLD_THRESHOLD 5
 
 typedef struct {
   ObjClass* klass;
@@ -55,6 +57,7 @@ typedef struct {
 
   GC gc;
   PolymorphicCache propertyCache;
+  uint64_t opcodeExecutionCounts[MAX_OPCODES];
 } VM;
 
 typedef enum {
