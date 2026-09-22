@@ -286,6 +286,15 @@ static void vmMarkRoots(GC* gc, void* arg) {
     markObject(gc, (Obj*)vm->frames[i].function);
   }
 
+  for (int i = 0; i < vm->propertyCache.count; i++) {
+    CacheEntry* entry = &vm->propertyCache.entries[i];
+    if (entry->valid) {
+      markObject(gc, (Obj*)entry->klass);
+      markObject(gc, (Obj*)entry->name);
+      markValue(gc, entry->method);
+    }
+  }
+
   for (ObjUpvalue* upvalue = vm->openUpvalues; upvalue != NULL;
        upvalue = upvalue->next) {
     markObject(gc, (Obj*)upvalue);
@@ -584,16 +593,15 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   vm->listClass = NULL;
   vm->mapClass = NULL;
   vm->stringClass = NULL;
+  vm->propertyCache.count = 0;
+  for (int i = 0; i < MAX_OPCODES; ++i) {
+    vm->opcodeExecutionCounts[i] = 0;
+  }
 
   vm->initString = copyString(&vm->gc, &vm->strings, "init", 4);
   initListClass(vm);
   initMapClass(vm);
   initStringClass(vm);
-
-  vm->propertyCache.count = 0;
-  for (int i = 0; i < MAX_OPCODES; ++i) {
-    vm->opcodeExecutionCounts[i] = 0;
-  }
 
   defineNative(vm, "argc", argcNative);
   defineNative(vm, "argv", argvNative);
@@ -805,6 +813,7 @@ static void defineMethod(VM* vm, ObjString* name) {
   Value method = peek(vm, 0);
   ObjClass* klass = AS_CLASS(peek(vm, 1));
   tableSet(&vm->gc, &klass->methods, name, method);
+  vm->propertyCache.count = 0;
   pop(vm);
 }
 
@@ -824,7 +833,7 @@ static void propertyCacheUpdate(VM* vm, ObjClass* klass,
     ObjString* name, Value value) {
   int idx = propertyCacheFind(vm, klass, name);
   if (idx != -1) {
-    vm->propertyCache.entries[idx].value = value;
+    vm->propertyCache.entries[idx].method = value;
     return;
   }
   if (vm->propertyCache.count < POLYMORPHIC_CACHE_SIZE) {
@@ -834,8 +843,34 @@ static void propertyCacheUpdate(VM* vm, ObjClass* klass,
   }
   vm->propertyCache.entries[idx].klass = klass;
   vm->propertyCache.entries[idx].name = name;
-  vm->propertyCache.entries[idx].value = value;
+  vm->propertyCache.entries[idx].method = value;
   vm->propertyCache.entries[idx].valid = true;
+}
+
+static bool bindCachedMethod(VM* vm, int cacheIdx) {
+  ObjBoundMethod* bound = newBoundMethod(
+      &vm->gc, peek(vm, 0),
+      AS_OBJ(vm->propertyCache.entries[cacheIdx].method));
+  pop(vm);
+  push(vm, OBJ_VAL(bound));
+  return true;
+}
+
+static bool bindMethodHot(
+    VM* vm, ObjClass* klass, ObjString* name) {
+  int cacheIdx = propertyCacheFind(vm, klass, name);
+  if (cacheIdx != -1) {
+    return bindCachedMethod(vm, cacheIdx);
+  }
+
+  Value method;
+  if (!tableGet(&klass->methods, name, &method)) {
+    runtimeError(vm, "Undefined property '%s'.", name->chars);
+    return false;
+  }
+
+  propertyCacheUpdate(vm, klass, name, method);
+  return bindCachedMethod(vm, propertyCacheFind(vm, klass, name));
 }
 
 static bool isFalsey(Value value) {
@@ -1095,73 +1130,43 @@ static InterpretResult run(VM* vm) {
       }
       CASE(OP_GET_PROPERTY) {
         vm->opcodeExecutionCounts[OP_GET_PROPERTY]++;
-        bool use_cache = vm->opcodeExecutionCounts[OP_GET_PROPERTY] >= HOT_THRESHOLD;
+        bool use_cache =
+            vm->opcodeExecutionCounts[OP_GET_PROPERTY] >= HOT_THRESHOLD;
         ObjString* name = READ_STRING();
         Value receiver = peek(vm, 0);
         ObjClass* klass;
 
-        if (use_cache) {
-          if (IS_LIST(receiver)) {
-            klass = vm->listClass;
-          } else if (IS_MAP(receiver)) {
-            klass = vm->mapClass;
-          } else if (IS_STRING(receiver)) {
-            klass = vm->stringClass;
-          } else if (IS_INSTANCE(receiver)) {
-            ObjInstance* instance = AS_INSTANCE(peek(vm, 0));
-            int cacheIdx = propertyCacheFind(vm, instance->klass, name);
-            if (cacheIdx != -1) {
-              pop(vm); // Instance.
-              push(vm, vm->propertyCache.entries[cacheIdx].value);
-              NEXT;
-            }
-            Value value;
-            if (tableGet(&instance->fields, name, &value)) {
-              pop(vm); // Instance.
-              push(vm, value);
-              propertyCacheUpdate(vm, instance->klass, name, value);
-              NEXT;
-            }
-            klass = instance->klass;
-          } else {
-            runtimeError(vm, "Only lists and instances have properties.");
-            return INTERPRET_RUNTIME_ERROR;
+        if (IS_LIST(receiver)) {
+          klass = vm->listClass;
+        } else if (IS_MAP(receiver)) {
+          klass = vm->mapClass;
+        } else if (IS_STRING(receiver)) {
+          klass = vm->stringClass;
+        } else if (IS_INSTANCE(receiver)) {
+          ObjInstance* instance = AS_INSTANCE(receiver);
+          Value value;
+          if (tableGet(&instance->fields, name, &value)) {
+            pop(vm);
+            push(vm, value);
+            NEXT;
           }
-
-          if (!bindMethod(vm, klass, name)) {
-            return INTERPRET_RUNTIME_ERROR;
-          }
-          NEXT;
+          klass = instance->klass;
         } else {
-          if (IS_LIST(receiver)) {
-            klass = vm->listClass;
-          } else if (IS_MAP(receiver)) {
-            klass = vm->mapClass;
-          } else if (IS_STRING(receiver)) {
-            klass = vm->stringClass;
-          } else if (IS_INSTANCE(receiver)) {
-            ObjInstance* instance = AS_INSTANCE(peek(vm, 0));
-            Value value;
-            if (tableGet(&instance->fields, name, &value)) {
-              pop(vm); // Instance.
-              push(vm, value);
-              NEXT;
-            }
-            klass = instance->klass;
-          } else {
-            runtimeError(vm, "Only lists and instances have properties.");
-            return INTERPRET_RUNTIME_ERROR;
-          }
-
-          if (!bindMethod(vm, klass, name)) {
-            return INTERPRET_RUNTIME_ERROR;
-          }
-          NEXT;
+          runtimeError(vm, "Only lists and instances have properties.");
+          return INTERPRET_RUNTIME_ERROR;
         }
+
+        if (use_cache) {
+          if (!bindMethodHot(vm, klass, name)) {
+            return INTERPRET_RUNTIME_ERROR;
+          }
+        } else if (!bindMethod(vm, klass, name)) {
+          return INTERPRET_RUNTIME_ERROR;
+        }
+        NEXT;
       }
       CASE(OP_SET_PROPERTY) {
         vm->opcodeExecutionCounts[OP_SET_PROPERTY]++;
-        bool use_cache = vm->opcodeExecutionCounts[OP_SET_PROPERTY] >= HOT_THRESHOLD;
         if (!IS_INSTANCE(peek(vm, 1))) {
           runtimeError(vm, "Only instances have fields.");
           return INTERPRET_RUNTIME_ERROR;
@@ -1169,30 +1174,11 @@ static InterpretResult run(VM* vm) {
 
         ObjInstance* instance = AS_INSTANCE(peek(vm, 1));
         ObjString* name = READ_STRING();
-
-        if (use_cache) {
-          int cacheIdx = propertyCacheFind(vm, instance->klass, name);
-          if (cacheIdx != -1) {
-            tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
-            vm->propertyCache.entries[cacheIdx].value = peek(vm, 0);
-            Value val = pop(vm);
-            pop(vm);
-            push(vm, val);
-            NEXT;
-          }
-          tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
-          Value val = pop(vm);
-          pop(vm);
-          push(vm, val);
-          propertyCacheUpdate(vm, instance->klass, name, peek(vm, 0));
-          NEXT;
-        } else {
-          tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
-          Value val = pop(vm);
-          pop(vm);
-          push(vm, val);
-
-        }
+        tableSet(&vm->gc, &instance->fields, name, peek(vm, 0));
+        Value value = pop(vm);
+        pop(vm);
+        push(vm, value);
+        NEXT;
       }
       CASE(OP_GET_INDEX) {
         if (IS_LIST(peek(vm, 1))) {
@@ -1534,6 +1520,7 @@ static InterpretResult run(VM* vm) {
         ObjClass* subclass = AS_CLASS(peek(vm, 0));
         tableAddAll(&vm->gc, &AS_CLASS(superclass)->methods,
             &subclass->methods);
+        vm->propertyCache.count = 0;
         pop(vm); // Subclass.
         NEXT;
       }

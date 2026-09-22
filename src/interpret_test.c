@@ -865,6 +865,17 @@ InterpretCase methods[] = {
 
 INTERPRET(Methods, methods, 16);
 
+InterpretCase hotPropertyPath[] = {
+  { INTERPRET_OK, "2\n",
+      "class F{}"
+      "var first=F();first.x=1;"
+      "var second=F();second.x=2;"
+      "for(var i=0;i<60;i=i+1){var value=first.x;}"
+      "print second.x;" },
+};
+
+INTERPRET(HotPropertyPath, hotPropertyPath, 1);
+
 InterpretCase superclasses[] = {
   { INTERPRET_COMPILE_ERROR, "Expect superclass name.", "class A<" },
   { INTERPRET_COMPILE_ERROR, "A class can't inherit from itself.",

@@ -21,12 +21,11 @@ typedef struct {
 
 #define POLYMORPHIC_CACHE_SIZE 4
 #define HOT_THRESHOLD 50
-#define COLD_THRESHOLD 5
 
 typedef struct {
   ObjClass* klass;
   ObjString* name;
-  Value value;
+  Value method;
   bool valid;
 } CacheEntry;
 
