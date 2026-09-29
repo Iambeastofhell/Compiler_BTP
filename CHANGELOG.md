@@ -158,3 +158,24 @@ make cleanall
 make checkformat
 ./build/debug/clox < script.lox
 ```
+
+## 2026-09-30 - Hot Path and Constant-Folding Work
+
+Today we added compile-time folding for numeric literal expressions and
+comparisons, so expressions such as `2 + 3 * 4` can be emitted as a single
+constant instead of several arithmetic instructions.
+
+The hot method path was also extended to direct calls such as
+`counter.value()`. After a call site becomes hot, the VM reuses the cached
+method instead of searching the class method table every time, without
+allocating a temporary bound method for the direct call. A benchmark was added
+to compare the enabled and disabled paths.
+
+Hotness tracking was changed from one global counter per opcode to counters
+stored per function and bytecode offset. This means unrelated call sites no
+longer make each other appear hot, which is needed for future type
+specialization. The current benchmark shows roughly a 7–11% improvement for
+the repeated direct-method-call workload, depending on the threshold.
+
+Next steps are per-site inline caches, numeric type-specialized opcodes, and
+runtime guards with fallback to the generic interpreter.
