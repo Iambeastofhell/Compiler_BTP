@@ -1,5 +1,6 @@
 #include "compiler.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -484,6 +485,64 @@ static void binary(Parser* parser, bool canAssign) {
     ParseFn prefixRule = NULL;
     if (prevType == TOKEN_NUMBER) {
       double value = strtod(parser->previous.start, NULL);
+      Chunk* chunk = currentChunk(parser);
+      if (chunk->count >= 3 &&
+          chunk->code[chunk->count - 3] == OP_CONSTANT) {
+        uint16_t constant =
+            (uint16_t)((chunk->code[chunk->count - 2] << 8) |
+                chunk->code[chunk->count - 1]);
+        if (constant < chunk->constants.count) {
+          Value left = chunk->constants.values[constant];
+          if (IS_NUMBER(left)) {
+            double leftValue = AS_NUMBER(left);
+            Value folded;
+            bool canFold = true;
+            switch (operatorType) {
+              case TOKEN_PLUS:
+                folded = NUMBER_VAL(leftValue + value);
+                break;
+              case TOKEN_MINUS:
+                folded = NUMBER_VAL(leftValue - value);
+                break;
+              case TOKEN_STAR:
+                folded = NUMBER_VAL(leftValue * value);
+                break;
+              case TOKEN_SLASH:
+                folded = NUMBER_VAL(leftValue / value);
+                break;
+              case TOKEN_PERCENT:
+                folded = NUMBER_VAL(fmod(leftValue, value));
+                break;
+              case TOKEN_GREATER:
+                folded = BOOL_VAL(leftValue > value);
+                break;
+              case TOKEN_GREATER_EQUAL:
+                folded = BOOL_VAL(leftValue >= value);
+                break;
+              case TOKEN_LESS:
+                folded = BOOL_VAL(leftValue < value);
+                break;
+              case TOKEN_LESS_EQUAL:
+                folded = BOOL_VAL(leftValue <= value);
+                break;
+              case TOKEN_EQUAL_EQUAL:
+                folded = BOOL_VAL(leftValue == value);
+                break;
+              case TOKEN_BANG_EQUAL:
+                folded = BOOL_VAL(leftValue != value);
+                break;
+              default:
+                canFold = false;
+                break;
+            }
+            if (canFold) {
+              chunk->count -= 3;
+              emitConstant(parser, folded);
+              return;
+            }
+          }
+        }
+      }
       switch (operatorType) {
         case TOKEN_GREATER_EQUAL:
           emitOpShort(parser, OP_LESS_C,

@@ -594,9 +594,7 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   vm->mapClass = NULL;
   vm->stringClass = NULL;
   vm->propertyCache.count = 0;
-  for (int i = 0; i < MAX_OPCODES; ++i) {
-    vm->opcodeExecutionCounts[i] = 0;
-  }
+  vm->enableHotPropertyCache = true;
 
   vm->initString = copyString(&vm->gc, &vm->strings, "init", 4);
   initListClass(vm);
@@ -759,6 +757,48 @@ static bool invoke(VM* vm, ObjString* name, int argCount) {
   }
 
   return invokeFromClass(vm, klass, name, argCount);
+}
+
+static int propertyCacheFind(VM* vm, ObjClass* klass, ObjString* name);
+static void propertyCacheUpdate(
+    VM* vm, ObjClass* klass, ObjString* name, Value value);
+
+static bool invokeHot(VM* vm, ObjString* name, int argCount) {
+  Value receiver = peek(vm, argCount);
+  ObjClass* klass;
+
+  if (IS_LIST(receiver)) {
+    klass = vm->listClass;
+  } else if (IS_MAP(receiver)) {
+    klass = vm->mapClass;
+  } else if (IS_STRING(receiver)) {
+    klass = vm->stringClass;
+  } else if (IS_INSTANCE(receiver)) {
+    ObjInstance* instance = AS_INSTANCE(receiver);
+    Value value;
+    if (tableGet(&instance->fields, name, &value)) {
+      vm->stackTop[-argCount - 1] = value;
+      return callValue(vm, value, argCount);
+    }
+    klass = instance->klass;
+  } else {
+    runtimeError(
+        vm, "Only lists, maps, strings and instances have methods.");
+    return false;
+  }
+
+  int cacheIdx = propertyCacheFind(vm, klass, name);
+  if (cacheIdx == -1) {
+    Value method;
+    if (!tableGet(&klass->methods, name, &method)) {
+      runtimeError(vm, "Undefined property '%s'.", name->chars);
+      return false;
+    }
+    propertyCacheUpdate(vm, klass, name, method);
+    cacheIdx = propertyCacheFind(vm, klass, name);
+  }
+
+  return callValue(vm, vm->propertyCache.entries[cacheIdx].method, argCount);
 }
 
 static bool bindMethod(VM* vm, ObjClass* klass, ObjString* name) {
@@ -1129,9 +1169,14 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_GET_PROPERTY) {
-        vm->opcodeExecutionCounts[OP_GET_PROPERTY]++;
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        uint64_t* executionCounts =
+            frame->function->chunk.executionCounts;
+        executionCounts[instruction]++;
         bool use_cache =
-            vm->opcodeExecutionCounts[OP_GET_PROPERTY] >= HOT_THRESHOLD;
+            vm->enableHotPropertyCache &&
+            executionCounts[instruction] >= HOT_THRESHOLD;
         ObjString* name = READ_STRING();
         Value receiver = peek(vm, 0);
         ObjClass* klass;
@@ -1166,7 +1211,6 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_SET_PROPERTY) {
-        vm->opcodeExecutionCounts[OP_SET_PROPERTY]++;
         if (!IS_INSTANCE(peek(vm, 1))) {
           runtimeError(vm, "Only instances have fields.");
           return INTERPRET_RUNTIME_ERROR;
@@ -1419,9 +1463,18 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_INVOKE) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
         ObjString* method = READ_STRING();
         int argCount = READ_BYTE();
-        if (!invoke(vm, method, argCount)) {
+        uint64_t* executionCounts =
+            frame->function->chunk.executionCounts;
+        executionCounts[instruction]++;
+        bool use_cache =
+            vm->enableHotPropertyCache &&
+            executionCounts[instruction] >= HOT_THRESHOLD;
+        if (!(use_cache ? invokeHot(vm, method, argCount)
+                        : invoke(vm, method, argCount))) {
           return INTERPRET_RUNTIME_ERROR;
         }
         frame = &vm->frames[vm->frameCount - 1];

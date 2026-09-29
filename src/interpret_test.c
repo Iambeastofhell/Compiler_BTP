@@ -226,6 +226,15 @@ InterpretCase grouping[] = {
 
 INTERPRET(Grouping, grouping, 6);
 
+InterpretCase constantFolding[] = {
+  { INTERPRET_OK, "10\n", "print 2 + 3 * 4 - 4;" },
+  { INTERPRET_OK, "true\n", "print 2 < 3;" },
+  { INTERPRET_OK, "false\n", "print 2 == 3;" },
+  { INTERPRET_OK, "2\n", "print 8 / 4;" },
+};
+
+INTERPRET(ConstantFolding, constantFolding, 4);
+
 InterpretCase negate[] = {
   { INTERPRET_COMPILE_ERROR, "Expect expression.", "-;" },
   { INTERPRET_RUNTIME_ERROR, "Operand must be a number.", "-nil;" },

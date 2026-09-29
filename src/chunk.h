@@ -66,6 +66,7 @@ typedef struct {
   int capacity;
   uint8_t* code;
   int* lines;
+  uint64_t* executionCounts;
   ValueArray constants;
 } Chunk;
 

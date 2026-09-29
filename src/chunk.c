@@ -1,6 +1,7 @@
 #include "chunk.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "gc.h"
 #include "memory.h"
@@ -10,12 +11,14 @@ void initChunk(Chunk* chunk) {
   chunk->capacity = 0;
   chunk->code = NULL;
   chunk->lines = NULL;
+  chunk->executionCounts = NULL;
   initValueArray(&chunk->constants);
 }
 
 void freeChunk(GC* gc, Chunk* chunk) {
   FREE_ARRAY(gc, uint8_t, chunk->code, chunk->capacity);
   FREE_ARRAY(gc, int, chunk->lines, chunk->capacity);
+  FREE_ARRAY(gc, uint64_t, chunk->executionCounts, chunk->capacity);
   freeValueArray(gc, &chunk->constants);
   initChunk(chunk);
 }
@@ -28,6 +31,11 @@ void writeChunk(GC* gc, Chunk* chunk, uint8_t byte, int line) {
         gc, uint8_t, chunk->code, oldCapacity, chunk->capacity);
     chunk->lines =
         GROW_ARRAY(gc, int, chunk->lines, oldCapacity, chunk->capacity);
+    chunk->executionCounts = GROW_ARRAY(
+        gc, uint64_t, chunk->executionCounts, oldCapacity,
+        chunk->capacity);
+    memset(chunk->executionCounts + oldCapacity, 0,
+        (size_t)(chunk->capacity - oldCapacity) * sizeof(uint64_t));
   }
 
   chunk->code[chunk->count] = byte;
