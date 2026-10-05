@@ -81,7 +81,7 @@ typedef struct {
   int upvalueCount;
 } ObjClosure;
 
-typedef struct {
+typedef struct ObjClass {
   Obj obj;
   ObjString* name;
   Table methods;
@@ -118,8 +118,8 @@ ObjList* newList(GC* gc);
 ObjMap* newMap(GC* gc);
 ObjString* concatStrings(GC* gc, Table* strings, const char* a,
     int aLen, uint32_t aHash, const char* b, int bLen);
-ObjString* copyString(
-    GC* gc, Table* strings, const char* chars, int length);
+ObjString* copyString(GC* gc, Table* strings, const char* chars,
+    int length);
 ObjUpvalue* newUpvalue(GC* gc, Value* slot);
 void printObject(FILE* fout, Value value);
 

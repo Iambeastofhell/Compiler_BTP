@@ -12,6 +12,9 @@ void initChunk(Chunk* chunk) {
   chunk->code = NULL;
   chunk->lines = NULL;
   chunk->executionCounts = NULL;
+  chunk->propertyCaches = NULL;
+  chunk->leftTypes = NULL;
+  chunk->rightTypes = NULL;
   initValueArray(&chunk->constants);
 }
 
@@ -19,6 +22,9 @@ void freeChunk(GC* gc, Chunk* chunk) {
   FREE_ARRAY(gc, uint8_t, chunk->code, chunk->capacity);
   FREE_ARRAY(gc, int, chunk->lines, chunk->capacity);
   FREE_ARRAY(gc, uint64_t, chunk->executionCounts, chunk->capacity);
+  FREE_ARRAY(gc, PropertyCache, chunk->propertyCaches, chunk->capacity);
+  FREE_ARRAY(gc, TypeFeedback, chunk->leftTypes, chunk->capacity);
+  FREE_ARRAY(gc, TypeFeedback, chunk->rightTypes, chunk->capacity);
   freeValueArray(gc, &chunk->constants);
   initChunk(chunk);
 }
@@ -26,16 +32,28 @@ void freeChunk(GC* gc, Chunk* chunk) {
 void writeChunk(GC* gc, Chunk* chunk, uint8_t byte, int line) {
   if (chunk->capacity < chunk->count + 1) {
     int oldCapacity = chunk->capacity;
-    chunk->capacity = GROW_CAPACITY(oldCapacity);
-    chunk->code = GROW_ARRAY(
-        gc, uint8_t, chunk->code, oldCapacity, chunk->capacity);
+    int newCapacity = GROW_CAPACITY(oldCapacity);
+    chunk->code =
+        GROW_ARRAY(gc, uint8_t, chunk->code, oldCapacity, newCapacity);
     chunk->lines =
-        GROW_ARRAY(gc, int, chunk->lines, oldCapacity, chunk->capacity);
-    chunk->executionCounts = GROW_ARRAY(
-        gc, uint64_t, chunk->executionCounts, oldCapacity,
-        chunk->capacity);
+        GROW_ARRAY(gc, int, chunk->lines, oldCapacity, newCapacity);
+    chunk->executionCounts = GROW_ARRAY(gc, uint64_t,
+        chunk->executionCounts, oldCapacity, newCapacity);
     memset(chunk->executionCounts + oldCapacity, 0,
-        (size_t)(chunk->capacity - oldCapacity) * sizeof(uint64_t));
+        (size_t)(newCapacity - oldCapacity) * sizeof(uint64_t));
+    chunk->propertyCaches = GROW_ARRAY(gc, PropertyCache,
+        chunk->propertyCaches, oldCapacity, newCapacity);
+    chunk->leftTypes = GROW_ARRAY(gc, TypeFeedback, chunk->leftTypes,
+        oldCapacity, newCapacity);
+    chunk->rightTypes = GROW_ARRAY(gc, TypeFeedback, chunk->rightTypes,
+        oldCapacity, newCapacity);
+    memset(chunk->propertyCaches + oldCapacity, 0,
+        (size_t)(newCapacity - oldCapacity) * sizeof(PropertyCache));
+    memset(chunk->leftTypes + oldCapacity, 0,
+        (size_t)(newCapacity - oldCapacity) * sizeof(TypeFeedback));
+    memset(chunk->rightTypes + oldCapacity, 0,
+        (size_t)(newCapacity - oldCapacity) * sizeof(TypeFeedback));
+    chunk->capacity = newCapacity;
   }
 
   chunk->code[chunk->count] = byte;

@@ -19,22 +19,9 @@ typedef struct {
   Value* slots;
 } CallFrame;
 
-#define POLYMORPHIC_CACHE_SIZE 4
 #ifndef HOT_THRESHOLD
 #define HOT_THRESHOLD 50
 #endif
-
-typedef struct {
-  ObjClass* klass;
-  ObjString* name;
-  Value method;
-  bool valid;
-} CacheEntry;
-
-typedef struct {
-  CacheEntry entries[POLYMORPHIC_CACHE_SIZE];
-  int count;
-} PolymorphicCache;
 
 typedef struct {
   FILE* fout;
@@ -57,8 +44,8 @@ typedef struct {
   ObjClass* stringClass;
 
   GC gc;
-  PolymorphicCache propertyCache;
   bool enableHotPropertyCache;
+  bool enableTypeSpecialization;
 } VM;
 
 typedef enum {

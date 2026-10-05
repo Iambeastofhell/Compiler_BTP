@@ -6,6 +6,28 @@
 #include "value.h"
 
 typedef struct GC GC;
+typedef struct ObjClass ObjClass;
+typedef struct ObjString ObjString;
+
+#define POLYMORPHIC_CACHE_SIZE 4
+
+typedef struct {
+  ObjClass* klass;
+  ObjString* name;
+  Value method;
+  bool valid;
+} CacheEntry;
+
+typedef struct {
+  CacheEntry entries[POLYMORPHIC_CACHE_SIZE];
+  int count;
+} PropertyCache;
+
+typedef enum {
+  TYPE_FEEDBACK_UNKNOWN,
+  TYPE_FEEDBACK_NUMBER,
+  TYPE_FEEDBACK_OTHER
+} TypeFeedback;
 
 typedef enum {
   OP_CONSTANT,
@@ -29,14 +51,20 @@ typedef enum {
   OP_GET_SUPER,
   OP_EQUAL,
   OP_GREATER,
+  OP_GREATER_NUMBER,
   OP_LESS,
+  OP_LESS_NUMBER,
   OP_LESS_C,
   OP_ADD,
+  OP_ADD_NUMBER,
   OP_ADD_C,
   OP_SUBTRACT,
+  OP_SUBTRACT_NUMBER,
   OP_SUBTRACT_C,
   OP_MULTIPLY,
+  OP_MULTIPLY_NUMBER,
   OP_DIVIDE,
+  OP_DIVIDE_NUMBER,
   OP_MODULO,
   OP_NOT,
   OP_NEGATE,
@@ -67,6 +95,9 @@ typedef struct {
   uint8_t* code;
   int* lines;
   uint64_t* executionCounts;
+  PropertyCache* propertyCaches;
+  TypeFeedback* leftTypes;
+  TypeFeedback* rightTypes;
   ValueArray constants;
 } Chunk;
 

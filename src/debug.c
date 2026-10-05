@@ -117,6 +117,18 @@ int disassembleInstruction(FILE* ferr, Chunk* chunk, int offset) {
     case OP_LESS_C:
       return constantInstruction(ferr, "OP_LESS_C", chunk, offset);
     case OP_ADD: return simpleInstruction(ferr, "OP_ADD", offset);
+    case OP_ADD_NUMBER:
+      return simpleInstruction(ferr, "OP_ADD_NUMBER", offset);
+    case OP_GREATER_NUMBER:
+      return simpleInstruction(ferr, "OP_GREATER_NUMBER", offset);
+    case OP_LESS_NUMBER:
+      return simpleInstruction(ferr, "OP_LESS_NUMBER", offset);
+    case OP_SUBTRACT_NUMBER:
+      return simpleInstruction(ferr, "OP_SUBTRACT_NUMBER", offset);
+    case OP_MULTIPLY_NUMBER:
+      return simpleInstruction(ferr, "OP_MULTIPLY_NUMBER", offset);
+    case OP_DIVIDE_NUMBER:
+      return simpleInstruction(ferr, "OP_DIVIDE_NUMBER", offset);
     case OP_ADD_C:
       return constantInstruction(ferr, "OP_ADD_C", chunk, offset);
     case OP_SUBTRACT:

@@ -175,6 +175,36 @@ test: buildtests
 bench: buildbenches
 	"$(makefile_prefix)runtests.bash" $(foreach b,$(benches),$(call run_path,$(b)))
 
+.PHONY: compare
+compare:
+	@set -e; \
+	results=$$(mktemp); \
+	trap 'rm -f "$$results"' EXIT; \
+	for mode in off cache types all; do \
+	  flags="-DOPTIMIZATION_MODE=\\\"$$mode\\\""; \
+	  if [ "$$mode" = off ]; then flags="$$flags -DDISABLE_CONSTANT_FOLDING"; fi; \
+	  $(MAKE) --no-print-directory MODE=release clean >/dev/null 2>&1; \
+	  $(MAKE) --no-print-directory MODE=release CPPFLAGS="$$flags" \
+	    build/release/optimization_compare_bench >/dev/null 2>&1; \
+	  cp build/release/optimization_compare_bench \
+	    "build/release/optimization_compare_$$mode"; \
+	done; \
+	for mode in off cache types all; do \
+	  output=$$(./build/release/optimization_compare_$$mode \
+	    --filter OptimizationCompare.Workload 2>&1); \
+	  mean=$$(printf '%s\n' "$$output" | \
+	    sed -n 's/.*mean \([0-9.]*\)ms.*/\1/p'); \
+	  printf '%s %s\n' "$$mode" "$$mean" >> "$$results"; \
+	done; \
+	baseline=$$(awk '$$1 == "off" { print $$2 }' "$$results"); \
+	printf '\n%-10s %-14s %-12s\n' "Configuration" "Mean (ms)" "Speedup"; \
+	printf '%-10s %-14s %-12s\n' "-------------" "----------" "-------"; \
+	while read -r mode mean; do \
+	  speedup=$$(awk -v base="$$baseline" -v value="$$mean" \
+	    'BEGIN { printf "%.2f%%", (base - value) / base * 100 }'); \
+	  printf '%-10s %-14s %-12s\n' "$$mode" "$$mean" "$$speedup"; \
+	done < "$$results"; \
+
 # Build main target.
 .PHONY: build
 build: $(main_target)

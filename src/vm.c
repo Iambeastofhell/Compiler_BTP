@@ -41,8 +41,8 @@ static void runtimeError(VM* vm, const char* format, ...) {
     CallFrame* frame = &vm->frames[i];
     ObjFunction* function = frame->function;
     size_t instruction = frame->ip - function->chunk.code - 1;
-    fprintf(
-        vm->ferr, "[line %d] in ", function->chunk.lines[instruction]);
+    fprintf(vm->ferr, "[line %d] in ",
+        function->chunk.lines[instruction]);
     if (function->name == NULL) {
       fprintf(vm->ferr, "script\n");
     } else {
@@ -55,14 +55,14 @@ static void runtimeError(VM* vm, const char* format, ...) {
 
 static bool checkArity(VM* vm, int expected, int actual) {
   if (expected != actual) {
-    runtimeError(
-        vm, "Expected %d arguments but got %d.", expected, actual);
+    runtimeError(vm, "Expected %d arguments but got %d.", expected,
+        actual);
   }
   return expected == actual;
 }
 
-static bool checkIndexBounds(
-    VM* vm, const char* type, int bounds, Value indexValue) {
+static bool checkIndexBounds(VM* vm, const char* type, int bounds,
+    Value indexValue) {
   if (!IS_NUMBER(indexValue)) {
     runtimeError(vm, "%s must be a number.", type);
     return false;
@@ -71,8 +71,8 @@ static bool checkIndexBounds(
   double indexNum = AS_NUMBER(indexValue);
 
   if (indexNum < 0 || indexNum >= (double)bounds) {
-    runtimeError(
-        vm, "%s (%g) out of bounds (%d).", type, indexNum, bounds);
+    runtimeError(vm, "%s (%g) out of bounds (%d).", type, indexNum,
+        bounds);
     return false;
   }
 
@@ -84,10 +84,10 @@ static bool checkIndexBounds(
   return true;
 }
 
-static bool checkStringIndex(
-    VM* vm, ObjString* string, Value indexValue) {
-  return checkIndexBounds(
-      vm, "String index", string->length, indexValue);
+static bool checkStringIndex(VM* vm, ObjString* string,
+    Value indexValue) {
+  return checkIndexBounds(vm, "String index", string->length,
+      indexValue);
 }
 
 static bool argcNative(VM* vm, int argCount, Value* args) {
@@ -177,8 +177,8 @@ static bool exitNative(VM* vm, int argCount, Value* args) {
   }
   double num = AS_NUMBER(args[0]);
   if (num < 0.0 || num > (double)UCHAR_MAX) {
-    runtimeError(
-        vm, "Argument (%g) must be between 0 and %d.", num, UCHAR_MAX);
+    runtimeError(vm, "Argument (%g) must be between 0 and %d.", num,
+        UCHAR_MAX);
     return false;
   }
   if ((double)(int)num != num) {
@@ -264,8 +264,8 @@ static void defineNative(VM* vm, const char* name, NativeFn function) {
   int slot = vm->globalSlots.count;
   assert(slot < UINT16_MAX); // GCOV_EXCL_LINE
   writeValueArray(&vm->gc, &vm->globalSlots, vm->stack[1]);
-  tableSet(
-      &vm->gc, &vm->globals, AS_STRING(vm->stack[0]), NUMBER_VAL(slot));
+  tableSet(&vm->gc, &vm->globals, AS_STRING(vm->stack[0]),
+      NUMBER_VAL(slot));
   pop(vm);
   pop(vm);
 }
@@ -286,17 +286,8 @@ static void vmMarkRoots(GC* gc, void* arg) {
     markObject(gc, (Obj*)vm->frames[i].function);
   }
 
-  for (int i = 0; i < vm->propertyCache.count; i++) {
-    CacheEntry* entry = &vm->propertyCache.entries[i];
-    if (entry->valid) {
-      markObject(gc, (Obj*)entry->klass);
-      markObject(gc, (Obj*)entry->name);
-      markValue(gc, entry->method);
-    }
-  }
-
   for (ObjUpvalue* upvalue = vm->openUpvalues; upvalue != NULL;
-       upvalue = upvalue->next) {
+      upvalue = upvalue->next) {
     markObject(gc, (Obj*)upvalue);
   }
 
@@ -311,8 +302,8 @@ static void vmMarkRoots(GC* gc, void* arg) {
   markObject(gc, (Obj*)vm->stringClass);
 }
 
-static void defineNativeMethod(
-    VM* vm, ObjClass* klass, const char* name, NativeFn fn) {
+static void defineNativeMethod(VM* vm, ObjClass* klass,
+    const char* name, NativeFn fn) {
   ObjString* str =
       copyString(&vm->gc, &vm->strings, name, (int)strlen(name));
   pushTemp(&vm->gc, OBJ_VAL(str));
@@ -328,8 +319,8 @@ static void defineNativeMethod(
 
 static bool checkListIndex(VM* vm, Value listValue, Value indexValue) {
   ObjList* list = AS_LIST(listValue);
-  return checkIndexBounds(
-      vm, "List index", list->elements.count, indexValue);
+  return checkIndexBounds(vm, "List index", list->elements.count,
+      indexValue);
 }
 
 static bool listInsert(VM* vm, int argCount, Value* args) {
@@ -509,8 +500,8 @@ static bool stringSize(VM* vm, int argCount, Value* args) {
   return true;
 }
 
-static bool substrIndex(
-    VM* vm, Value input, const char* type, int length, int* index) {
+static bool substrIndex(VM* vm, Value input, const char* type,
+    int length, int* index) {
   if (!IS_NUMBER(input)) {
     runtimeError(vm, "%s must be a number.", type);
     return false;
@@ -563,8 +554,8 @@ static bool stringSubstr(VM* vm, int argCount, Value* args) {
 
 static void initStringClass(VM* vm) {
   const char stringStr[] = "(String)";
-  ObjString* stringClassName = copyString(
-      &vm->gc, &vm->strings, stringStr, sizeof(stringStr) - 1);
+  ObjString* stringClassName = copyString(&vm->gc, &vm->strings,
+      stringStr, sizeof(stringStr) - 1);
   pushTemp(&vm->gc, OBJ_VAL(stringClassName));
   vm->stringClass = newClass(&vm->gc, stringClassName);
   popTemp(&vm->gc);
@@ -593,8 +584,8 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   vm->listClass = NULL;
   vm->mapClass = NULL;
   vm->stringClass = NULL;
-  vm->propertyCache.count = 0;
   vm->enableHotPropertyCache = true;
+  vm->enableTypeSpecialization = true;
 
   vm->initString = copyString(&vm->gc, &vm->strings, "init", 4);
   initListClass(vm);
@@ -722,8 +713,8 @@ static bool callValue(VM* vm, Value callee, int argCount) {
   return false;
 }
 
-static bool invokeFromClass(
-    VM* vm, ObjClass* klass, ObjString* name, int argCount) {
+static bool invokeFromClass(VM* vm, ObjClass* klass, ObjString* name,
+    int argCount) {
   Value method;
   if (!tableGet(&klass->methods, name, &method)) {
     runtimeError(vm, "Undefined property '%s'.", name->chars);
@@ -751,19 +742,21 @@ static bool invoke(VM* vm, ObjString* name, int argCount) {
     }
     klass = instance->klass;
   } else {
-    runtimeError(
-        vm, "Only lists, maps, strings and instances have methods.");
+    runtimeError(vm,
+        "Only lists, maps, strings and instances have methods.");
     return false;
   }
 
   return invokeFromClass(vm, klass, name, argCount);
 }
 
-static int propertyCacheFind(VM* vm, ObjClass* klass, ObjString* name);
-static void propertyCacheUpdate(
-    VM* vm, ObjClass* klass, ObjString* name, Value value);
+static int propertyCacheFind(Chunk* chunk, size_t site, ObjClass* klass,
+    ObjString* name);
+static void propertyCacheUpdate(Chunk* chunk, size_t site,
+    ObjClass* klass, ObjString* name, Value value);
 
-static bool invokeHot(VM* vm, ObjString* name, int argCount) {
+static bool invokeHot(VM* vm, Chunk* chunk, size_t site,
+    ObjString* name, int argCount) {
   Value receiver = peek(vm, argCount);
   ObjClass* klass;
 
@@ -782,23 +775,24 @@ static bool invokeHot(VM* vm, ObjString* name, int argCount) {
     }
     klass = instance->klass;
   } else {
-    runtimeError(
-        vm, "Only lists, maps, strings and instances have methods.");
+    runtimeError(vm,
+        "Only lists, maps, strings and instances have methods.");
     return false;
   }
 
-  int cacheIdx = propertyCacheFind(vm, klass, name);
+  int cacheIdx = propertyCacheFind(chunk, site, klass, name);
   if (cacheIdx == -1) {
     Value method;
     if (!tableGet(&klass->methods, name, &method)) {
       runtimeError(vm, "Undefined property '%s'.", name->chars);
       return false;
     }
-    propertyCacheUpdate(vm, klass, name, method);
-    cacheIdx = propertyCacheFind(vm, klass, name);
+    propertyCacheUpdate(chunk, site, klass, name, method);
+    cacheIdx = propertyCacheFind(chunk, site, klass, name);
   }
 
-  return callValue(vm, vm->propertyCache.entries[cacheIdx].method, argCount);
+  return callValue(vm,
+      chunk->propertyCaches[site].entries[cacheIdx].method, argCount);
 }
 
 static bool bindMethod(VM* vm, ObjClass* klass, ObjString* name) {
@@ -853,54 +847,62 @@ static void defineMethod(VM* vm, ObjString* name) {
   Value method = peek(vm, 0);
   ObjClass* klass = AS_CLASS(peek(vm, 1));
   tableSet(&vm->gc, &klass->methods, name, method);
-  vm->propertyCache.count = 0;
+  for (Obj* object = vm->gc.objects; object != NULL;
+      object = object->next) {
+    if (object->type == OBJ_FUNCTION) {
+      ObjFunction* function = (ObjFunction*)object;
+      memset(function->chunk.propertyCaches, 0,
+          (size_t)function->chunk.capacity * sizeof(PropertyCache));
+    }
+  }
   pop(vm);
 }
 
-static int propertyCacheFind(VM* vm, ObjClass* klass,
+static int propertyCacheFind(Chunk* chunk, size_t site, ObjClass* klass,
     ObjString* name) {
-  for (int i = 0; i < vm->propertyCache.count; i++) {
-    if (vm->propertyCache.entries[i].valid &&
-        vm->propertyCache.entries[i].klass == klass &&
-        vm->propertyCache.entries[i].name == name) {
+  PropertyCache* cache = &chunk->propertyCaches[site];
+  for (int i = 0; i < cache->count; i++) {
+    if (cache->entries[i].valid && cache->entries[i].klass == klass &&
+        cache->entries[i].name == name) {
       return i;
     }
   }
   return -1;
 }
 
-static void propertyCacheUpdate(VM* vm, ObjClass* klass,
-    ObjString* name, Value value) {
-  int idx = propertyCacheFind(vm, klass, name);
+static void propertyCacheUpdate(Chunk* chunk, size_t site,
+    ObjClass* klass, ObjString* name, Value value) {
+  PropertyCache* cache = &chunk->propertyCaches[site];
+  int idx = propertyCacheFind(chunk, site, klass, name);
   if (idx != -1) {
-    vm->propertyCache.entries[idx].method = value;
+    cache->entries[idx].method = value;
     return;
   }
-  if (vm->propertyCache.count < POLYMORPHIC_CACHE_SIZE) {
-    idx = vm->propertyCache.count++;
+  if (cache->count < POLYMORPHIC_CACHE_SIZE) {
+    idx = cache->count++;
   } else {
     idx = 0;
   }
-  vm->propertyCache.entries[idx].klass = klass;
-  vm->propertyCache.entries[idx].name = name;
-  vm->propertyCache.entries[idx].method = value;
-  vm->propertyCache.entries[idx].valid = true;
+  cache->entries[idx].klass = klass;
+  cache->entries[idx].name = name;
+  cache->entries[idx].method = value;
+  cache->entries[idx].valid = true;
 }
 
-static bool bindCachedMethod(VM* vm, int cacheIdx) {
-  ObjBoundMethod* bound = newBoundMethod(
-      &vm->gc, peek(vm, 0),
-      AS_OBJ(vm->propertyCache.entries[cacheIdx].method));
+static bool bindCachedMethod(VM* vm, PropertyCache* cache,
+    int cacheIdx) {
+  ObjBoundMethod* bound = newBoundMethod(&vm->gc, peek(vm, 0),
+      AS_OBJ(cache->entries[cacheIdx].method));
   pop(vm);
   push(vm, OBJ_VAL(bound));
   return true;
 }
 
-static bool bindMethodHot(
-    VM* vm, ObjClass* klass, ObjString* name) {
-  int cacheIdx = propertyCacheFind(vm, klass, name);
+static bool bindMethodHot(VM* vm, Chunk* chunk, size_t site,
+    ObjClass* klass, ObjString* name) {
+  int cacheIdx = propertyCacheFind(chunk, site, klass, name);
   if (cacheIdx != -1) {
-    return bindCachedMethod(vm, cacheIdx);
+    return bindCachedMethod(vm, &chunk->propertyCaches[site], cacheIdx);
   }
 
   Value method;
@@ -909,16 +911,17 @@ static bool bindMethodHot(
     return false;
   }
 
-  propertyCacheUpdate(vm, klass, name, method);
-  return bindCachedMethod(vm, propertyCacheFind(vm, klass, name));
+  propertyCacheUpdate(chunk, site, klass, name, method);
+  return bindCachedMethod(vm, &chunk->propertyCaches[site],
+      propertyCacheFind(chunk, site, klass, name));
 }
 
 static bool isFalsey(Value value) {
   return IS_NIL(value) || (IS_BOOL(value) && !AS_BOOL(value));
 }
 
-static void concatenate(
-    VM* vm, Value aValue, Value bValue, bool popTwice) {
+static void concatenate(VM* vm, Value aValue, Value bValue,
+    bool popTwice) {
   ObjString* b = AS_STRING(bValue);
   ObjString* a = AS_STRING(aValue);
   ObjString* result = concatStrings(&vm->gc, &vm->strings, a->chars,
@@ -927,7 +930,40 @@ static void concatenate(
   if (popTwice) {
     pop(vm);
   }
+
   push(vm, OBJ_VAL(result));
+}
+
+static size_t recordNumericFeedback(
+    VM* vm, CallFrame* frame, OpCode specialized) {
+  size_t site = (size_t)(frame->ip - frame->function->chunk.code - 1);
+  Value right = peek(vm, 0);
+  Value left = peek(vm, 1);
+  Chunk* chunk = &frame->function->chunk;
+  TypeFeedback leftType =
+      IS_NUMBER(left) ? TYPE_FEEDBACK_NUMBER : TYPE_FEEDBACK_OTHER;
+  TypeFeedback rightType =
+      IS_NUMBER(right) ? TYPE_FEEDBACK_NUMBER : TYPE_FEEDBACK_OTHER;
+
+  if (chunk->leftTypes[site] == TYPE_FEEDBACK_UNKNOWN) {
+    chunk->leftTypes[site] = leftType;
+  } else if (chunk->leftTypes[site] != leftType) {
+    chunk->leftTypes[site] = TYPE_FEEDBACK_OTHER;
+  }
+  if (chunk->rightTypes[site] == TYPE_FEEDBACK_UNKNOWN) {
+    chunk->rightTypes[site] = rightType;
+  } else if (chunk->rightTypes[site] != rightType) {
+    chunk->rightTypes[site] = TYPE_FEEDBACK_OTHER;
+  }
+  chunk->executionCounts[site]++;
+
+  if (vm->enableTypeSpecialization &&
+      chunk->executionCounts[site] >= HOT_THRESHOLD &&
+      chunk->leftTypes[site] == TYPE_FEEDBACK_NUMBER &&
+      chunk->rightTypes[site] == TYPE_FEEDBACK_NUMBER) {
+    chunk->code[site] = (uint8_t)specialized;
+  }
+  return site;
 }
 
 // GCOV_EXCL_START
@@ -1003,14 +1039,20 @@ static InterpretResult run(VM* vm) {
     JUMP_ENTRY(OP_GET_SUPER),
     JUMP_ENTRY(OP_EQUAL),
     JUMP_ENTRY(OP_GREATER),
+    JUMP_ENTRY(OP_GREATER_NUMBER),
     JUMP_ENTRY(OP_LESS),
+    JUMP_ENTRY(OP_LESS_NUMBER),
     JUMP_ENTRY(OP_LESS_C),
     JUMP_ENTRY(OP_ADD),
+    JUMP_ENTRY(OP_ADD_NUMBER),
     JUMP_ENTRY(OP_ADD_C),
     JUMP_ENTRY(OP_SUBTRACT),
+    JUMP_ENTRY(OP_SUBTRACT_NUMBER),
     JUMP_ENTRY(OP_SUBTRACT_C),
     JUMP_ENTRY(OP_MULTIPLY),
+    JUMP_ENTRY(OP_MULTIPLY_NUMBER),
     JUMP_ENTRY(OP_DIVIDE),
+    JUMP_ENTRY(OP_DIVIDE_NUMBER),
     JUMP_ENTRY(OP_MODULO),
     JUMP_ENTRY(OP_NOT),
     JUMP_ENTRY(OP_NEGATE),
@@ -1126,8 +1168,8 @@ static InterpretResult run(VM* vm) {
           int newSlot = vm->globalSlots.count;
           // GCOV_EXCL_START
           if (newSlot > UINT16_MAX) {
-            runtimeError(
-                vm, "Can't have more than %u globals.", UINT16_MAX + 1);
+            runtimeError(vm, "Can't have more than %u globals.",
+                UINT16_MAX + 1);
             return INTERPRET_RUNTIME_ERROR;
           }
           // GCOV_EXCL_STOP
@@ -1174,8 +1216,7 @@ static InterpretResult run(VM* vm) {
         uint64_t* executionCounts =
             frame->function->chunk.executionCounts;
         executionCounts[instruction]++;
-        bool use_cache =
-            vm->enableHotPropertyCache &&
+        bool use_cache = vm->enableHotPropertyCache &&
             executionCounts[instruction] >= HOT_THRESHOLD;
         ObjString* name = READ_STRING();
         Value receiver = peek(vm, 0);
@@ -1202,7 +1243,8 @@ static InterpretResult run(VM* vm) {
         }
 
         if (use_cache) {
-          if (!bindMethodHot(vm, klass, name)) {
+          if (!bindMethodHot(vm, &frame->function->chunk, instruction,
+                  klass, name)) {
             return INTERPRET_RUNTIME_ERROR;
           }
         } else if (!bindMethod(vm, klass, name)) {
@@ -1260,8 +1302,8 @@ static InterpretResult run(VM* vm) {
           NEXT;
         } else if (IS_INSTANCE(peek(vm, 1))) {
           if (!IS_STRING(peek(vm, 0))) {
-            runtimeError(
-                vm, "Instances can only be indexed by string.");
+            runtimeError(vm,
+                "Instances can only be indexed by string.");
             return INTERPRET_RUNTIME_ERROR;
           }
           ObjString* name = AS_STRING(peek(vm, 0));
@@ -1275,8 +1317,8 @@ static InterpretResult run(VM* vm) {
           }
           runtimeError(vm, "Undefined property '%s'.", name->chars);
         } else {
-          runtimeError(
-              vm, "Can only index lists, maps, strings and instances.");
+          runtimeError(vm,
+              "Can only index lists, maps, strings and instances.");
         }
         return INTERPRET_RUNTIME_ERROR;
       }
@@ -1306,8 +1348,8 @@ static InterpretResult run(VM* vm) {
           NEXT;
         } else if (IS_INSTANCE(peek(vm, 2))) {
           if (!IS_STRING(peek(vm, 1))) {
-            runtimeError(
-                vm, "Instances can only be indexed by string.");
+            runtimeError(vm,
+                "Instances can only be indexed by string.");
             return INTERPRET_RUNTIME_ERROR;
           }
           ObjString* name = AS_STRING(peek(vm, 1));
@@ -1319,8 +1361,8 @@ static InterpretResult run(VM* vm) {
           push(vm, value);
           NEXT;
         } else {
-          runtimeError(
-              vm, "Can only set index of lists, maps and instances.");
+          runtimeError(vm,
+              "Can only set index of lists, maps and instances.");
         }
         return INTERPRET_RUNTIME_ERROR;
       }
@@ -1340,10 +1382,32 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_GREATER) {
+        recordNumericFeedback(vm, frame, OP_GREATER_NUMBER);
+        BINARY_OP(BOOL_VAL, >);
+        NEXT;
+      }
+      CASE(OP_GREATER_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        if (!IS_NUMBER(peek(vm, 0)) || !IS_NUMBER(peek(vm, 1))) {
+          frame->function->chunk.code[instruction] = OP_GREATER;
+          goto CASE_OP_GREATER;
+        }
         BINARY_OP(BOOL_VAL, >);
         NEXT;
       }
       CASE(OP_LESS) {
+        recordNumericFeedback(vm, frame, OP_LESS_NUMBER);
+        BINARY_OP(BOOL_VAL, <);
+        NEXT;
+      }
+      CASE(OP_LESS_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        if (!IS_NUMBER(peek(vm, 0)) || !IS_NUMBER(peek(vm, 1))) {
+          frame->function->chunk.code[instruction] = OP_LESS;
+          goto CASE_OP_LESS;
+        }
         BINARY_OP(BOOL_VAL, <);
         NEXT;
       }
@@ -1352,8 +1416,39 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_ADD) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
         Value bValue = peek(vm, 0);
         Value aValue = peek(vm, 1);
+        TypeFeedback leftType = IS_NUMBER(aValue) ? TYPE_FEEDBACK_NUMBER
+                                                  : TYPE_FEEDBACK_OTHER;
+        TypeFeedback rightType = IS_NUMBER(bValue)
+            ? TYPE_FEEDBACK_NUMBER
+            : TYPE_FEEDBACK_OTHER;
+        if (frame->function->chunk.leftTypes[instruction] == 0) {
+          frame->function->chunk.leftTypes[instruction] = leftType;
+        } else if (frame->function->chunk.leftTypes[instruction] !=
+            leftType) {
+          frame->function->chunk.leftTypes[instruction] =
+              TYPE_FEEDBACK_OTHER;
+        }
+        if (frame->function->chunk.rightTypes[instruction] == 0) {
+          frame->function->chunk.rightTypes[instruction] = rightType;
+        } else if (frame->function->chunk.rightTypes[instruction] !=
+            rightType) {
+          frame->function->chunk.rightTypes[instruction] =
+              TYPE_FEEDBACK_OTHER;
+        }
+        frame->function->chunk.executionCounts[instruction]++;
+        if (vm->enableTypeSpecialization &&
+            frame->function->chunk.executionCounts[instruction] >=
+                HOT_THRESHOLD &&
+            frame->function->chunk.leftTypes[instruction] ==
+                TYPE_FEEDBACK_NUMBER &&
+            frame->function->chunk.rightTypes[instruction] ==
+                TYPE_FEEDBACK_NUMBER) {
+          frame->function->chunk.code[instruction] = OP_ADD_NUMBER;
+        }
         if (IS_STRING(bValue) && IS_STRING(aValue)) {
           concatenate(vm, aValue, bValue, true);
         } else if (IS_NUMBER(bValue) && IS_NUMBER(aValue)) {
@@ -1363,10 +1458,28 @@ static InterpretResult run(VM* vm) {
           pop(vm);
           push(vm, NUMBER_VAL(a + b));
         } else {
-          runtimeError(
-              vm, "Operands must be two numbers or two strings.");
+          runtimeError(vm,
+              "Operands must be two numbers or two strings.");
           return INTERPRET_RUNTIME_ERROR;
         }
+        NEXT;
+      }
+      CASE(OP_ADD_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        Value bValue = peek(vm, 0);
+        Value aValue = peek(vm, 1);
+        if (!IS_NUMBER(aValue) || !IS_NUMBER(bValue)) {
+          frame->function->chunk.code[instruction] = OP_ADD;
+          frame->function->chunk.leftTypes[instruction] =
+              TYPE_FEEDBACK_OTHER;
+          frame->function->chunk.rightTypes[instruction] =
+              TYPE_FEEDBACK_OTHER;
+          goto CASE_OP_ADD;
+        }
+        double b = AS_NUMBER(pop(vm));
+        double a = AS_NUMBER(pop(vm));
+        push(vm, NUMBER_VAL(a + b));
         NEXT;
       }
       CASE(OP_ADD_C) {
@@ -1380,13 +1493,24 @@ static InterpretResult run(VM* vm) {
           pop(vm);
           push(vm, NUMBER_VAL(a + b));
         } else {
-          runtimeError(
-              vm, "Operands must be two numbers or two strings.");
+          runtimeError(vm,
+              "Operands must be two numbers or two strings.");
           return INTERPRET_RUNTIME_ERROR;
         }
         NEXT;
       }
       CASE(OP_SUBTRACT) {
+        recordNumericFeedback(vm, frame, OP_SUBTRACT_NUMBER);
+        BINARY_OP(NUMBER_VAL, -);
+        NEXT;
+      }
+      CASE(OP_SUBTRACT_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        if (!IS_NUMBER(peek(vm, 0)) || !IS_NUMBER(peek(vm, 1))) {
+          frame->function->chunk.code[instruction] = OP_SUBTRACT;
+          goto CASE_OP_SUBTRACT;
+        }
         BINARY_OP(NUMBER_VAL, -);
         NEXT;
       }
@@ -1395,10 +1519,32 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_MULTIPLY) {
+        recordNumericFeedback(vm, frame, OP_MULTIPLY_NUMBER);
+        BINARY_OP(NUMBER_VAL, *);
+        NEXT;
+      }
+      CASE(OP_MULTIPLY_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        if (!IS_NUMBER(peek(vm, 0)) || !IS_NUMBER(peek(vm, 1))) {
+          frame->function->chunk.code[instruction] = OP_MULTIPLY;
+          goto CASE_OP_MULTIPLY;
+        }
         BINARY_OP(NUMBER_VAL, *);
         NEXT;
       }
       CASE(OP_DIVIDE) {
+        recordNumericFeedback(vm, frame, OP_DIVIDE_NUMBER);
+        BINARY_OP(NUMBER_VAL, /);
+        NEXT;
+      }
+      CASE(OP_DIVIDE_NUMBER) {
+        size_t instruction =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
+        if (!IS_NUMBER(peek(vm, 0)) || !IS_NUMBER(peek(vm, 1))) {
+          frame->function->chunk.code[instruction] = OP_DIVIDE;
+          goto CASE_OP_DIVIDE;
+        }
         BINARY_OP(NUMBER_VAL, /);
         NEXT;
       }
@@ -1470,10 +1616,10 @@ static InterpretResult run(VM* vm) {
         uint64_t* executionCounts =
             frame->function->chunk.executionCounts;
         executionCounts[instruction]++;
-        bool use_cache =
-            vm->enableHotPropertyCache &&
+        bool use_cache = vm->enableHotPropertyCache &&
             executionCounts[instruction] >= HOT_THRESHOLD;
-        if (!(use_cache ? invokeHot(vm, method, argCount)
+        if (!(use_cache ? invokeHot(vm, &frame->function->chunk,
+                              instruction, method, argCount)
                         : invoke(vm, method, argCount))) {
           return INTERPRET_RUNTIME_ERROR;
         }
@@ -1569,11 +1715,18 @@ static InterpretResult run(VM* vm) {
           runtimeError(vm, "Superclass must be a class.");
           return INTERPRET_RUNTIME_ERROR;
         }
-
         ObjClass* subclass = AS_CLASS(peek(vm, 0));
         tableAddAll(&vm->gc, &AS_CLASS(superclass)->methods,
             &subclass->methods);
-        vm->propertyCache.count = 0;
+        for (Obj* object = vm->gc.objects; object != NULL;
+            object = object->next) {
+          if (object->type == OBJ_FUNCTION) {
+            ObjFunction* function = (ObjFunction*)object;
+            memset(function->chunk.propertyCaches, 0,
+                (size_t)function->chunk.capacity *
+                    sizeof(PropertyCache));
+          }
+        }
         pop(vm); // Subclass.
         NEXT;
       }

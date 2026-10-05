@@ -6,7 +6,7 @@
 
 We upgraded our **monomorphic cache** to a **polymorphic cache**! Think of it like upgrading from a single sticky note to a small notebook with 4 pages.
 
-### Imagine it like this...
+### Imagine it like this
 
 You have a toy box. Every time you want a toy, you have to dig through the whole box to find it. That takes time!
 
@@ -42,7 +42,7 @@ In our code, when accessing a property like `obj.x`, the VM now remembers answer
 
 We added a **monomorphic cache** to our little language interpreter (called "clox"). Think of it like a sticky note on your desk!
 
-### Imagine it like this...
+### Imagine it like this
 
 You have a toy box. Every time you want a toy, you have to dig through the whole box to find it. That takes time!
 
@@ -69,7 +69,7 @@ In our code, instead of looking up properties (like `f.x`) in a big table every 
 ### What did we add?
 
 | What | Why |
-|------|-----|
+| ------ | ----- |
 | `MonomorphicCache` struct | A container to hold our "sticky note" memory |
 | Cache hit in `OP_GET_PROPERTY` | When the class and name match, skip the table lookup |
 | Cache hit in `OP_SET_PROPERTY` | When the class and name match, update the cached value too |
@@ -100,10 +100,9 @@ After: First time asks `f.x` --> digs through table, finds answer, writes it on 
 
 ### Test results
 
-- All 247 tests pass 
+- All 247 tests pass
 - Cache works correctly with repeated property access
 - Cache updates when property values change
-
 
 # Polymorphic Caching in CloX VM
 
@@ -124,10 +123,10 @@ This allows property access to remain fast even when the same code works with ob
 
 ## Changes
 
-* Replaced `MonomorphicCache` with `PolymorphicCache` in `vm.h`.
-* Added `propertyCacheFind()` and `propertyCacheUpdate()` in `vm.c`.
-* Updated `OP_GET_PROPERTY` and `OP_SET_PROPERTY` to use the new cache.
-* Added tests for same-class and multi-class property access.
+- Replaced `MonomorphicCache` with `PolymorphicCache` in `vm.h`.
+- Added `propertyCacheFind()` and `propertyCacheUpdate()` in `vm.c`.
+- Updated `OP_GET_PROPERTY` and `OP_SET_PROPERTY` to use the new cache.
+- Added tests for same-class and multi-class property access.
 
 ## Files Changed
 
@@ -161,7 +160,7 @@ make checkformat
 
 ## 2026-09-30 - Hot Path and Constant-Folding Work
 
-Today we added compile-time folding for numeric literal expressions and
+This week we added compile-time folding for numeric literal expressions and
 comparisons, so expressions such as `2 + 3 * 4` can be emitted as a single
 constant instead of several arithmetic instructions.
 

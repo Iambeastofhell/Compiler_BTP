@@ -133,8 +133,8 @@ static void advance(Parser* parser) {
   }
 }
 
-static void consume(
-    Parser* parser, TokenType type, const char* message) {
+static void consume(Parser* parser, TokenType type,
+    const char* message) {
   if (parser->current.type == type) {
     advance(parser);
     return;
@@ -156,8 +156,8 @@ static bool match(Parser* parser, TokenType type) {
 }
 
 static void emitByte(Parser* parser, uint8_t byte) {
-  writeChunk(
-      parser->gc, currentChunk(parser), byte, parser->previous.line);
+  writeChunk(parser->gc, currentChunk(parser), byte,
+      parser->previous.line);
 }
 
 static void emitBytes(Parser* parser, uint8_t byte1, uint8_t byte2) {
@@ -298,8 +298,8 @@ static void endScope(Parser* parser) {
   }
 }
 
-static bool parsePrecedence(
-    Parser* parser, Precedence precedence, bool stopForSoleConst);
+static bool parsePrecedence(Parser* parser, Precedence precedence,
+    bool stopForSoleConst);
 static ParseRule* getRule(TokenType type);
 static void expression(Parser* parser);
 static void declaration(Parser* parser);
@@ -309,8 +309,8 @@ static void statement(Parser* parser);
 
 static uint16_t identifierConstant(Parser* parser, Token* name) {
   return makeConstant(parser,
-      OBJ_VAL(copyString(
-          parser->gc, parser->strings, name->start, name->length)));
+      OBJ_VAL(copyString(parser->gc, parser->strings, name->start,
+          name->length)));
 }
 
 static bool identifiersEqual(Token* a, Token* b) {
@@ -320,8 +320,8 @@ static bool identifiersEqual(Token* a, Token* b) {
   return memcmp(a->start, b->start, a->length) == 0;
 }
 
-static int resolveLocal(
-    Parser* parser, Compiler* compiler, Token* name) {
+static int resolveLocal(Parser* parser, Compiler* compiler,
+    Token* name) {
   for (int i = compiler->localCount - 1; i >= 0; i--) {
     Local* local = &compiler->locals[i];
     if (identifiersEqual(name, &local->name)) {
@@ -336,8 +336,8 @@ static int resolveLocal(
   return -1;
 }
 
-static int addUpvalue(
-    Parser* parser, Compiler* compiler, uint8_t index, bool isLocal) {
+static int addUpvalue(Parser* parser, Compiler* compiler, uint8_t index,
+    bool isLocal) {
   int upvalueCount = compiler->function->upvalueCount;
 
   for (int i = 0; i < upvalueCount; i++) {
@@ -359,8 +359,8 @@ static int addUpvalue(
   return compiler->function->upvalueCount++;
 }
 
-static int resolveUpvalue(
-    Parser* parser, Compiler* compiler, Token* name) {
+static int resolveUpvalue(Parser* parser, Compiler* compiler,
+    Token* name) {
   if (compiler->enclosing == NULL) {
     return -1;
   }
@@ -415,8 +415,8 @@ static void declareVariable(Parser* parser) {
   addLocal(parser, *name);
 }
 
-static uint16_t parseVariable(
-    Parser* parser, const char* errorMessage) {
+static uint16_t parseVariable(Parser* parser,
+    const char* errorMessage) {
   consume(parser, TOKEN_IDENTIFIER, errorMessage);
 
   declareVariable(parser);
@@ -479,12 +479,13 @@ static void binary(Parser* parser, bool canAssign) {
 
   TokenType operatorType = parser->previous.type;
   ParseRule* rule = getRule(operatorType);
-  if (!parsePrecedence(
-          parser, (Precedence)(rule->precedence + 1), true)) {
+  if (!parsePrecedence(parser, (Precedence)(rule->precedence + 1),
+          true)) {
     TokenType prevType = parser->previous.type;
     ParseFn prefixRule = NULL;
     if (prevType == TOKEN_NUMBER) {
       double value = strtod(parser->previous.start, NULL);
+#ifndef DISABLE_CONSTANT_FOLDING
       Chunk* chunk = currentChunk(parser);
       if (chunk->count >= 3 &&
           chunk->code[chunk->count - 3] == OP_CONSTANT) {
@@ -531,9 +532,7 @@ static void binary(Parser* parser, bool canAssign) {
               case TOKEN_BANG_EQUAL:
                 folded = BOOL_VAL(leftValue != value);
                 break;
-              default:
-                canFold = false;
-                break;
+              default: canFold = false; break;
             }
             if (canFold) {
               chunk->count -= 3;
@@ -543,6 +542,7 @@ static void binary(Parser* parser, bool canAssign) {
           }
         }
       }
+#endif
       switch (operatorType) {
         case TOKEN_GREATER_EQUAL:
           emitOpShort(parser, OP_LESS_C,
@@ -568,8 +568,8 @@ static void binary(Parser* parser, bool canAssign) {
         ObjString* str = copyString(parser->gc, parser->strings,
             parser->previous.start + 1, parser->previous.length - 2);
         pushTemp(parser->gc, OBJ_VAL(str));
-        emitOpShort(
-            parser, OP_ADD_C, makeConstant(parser, OBJ_VAL(str)));
+        emitOpShort(parser, OP_ADD_C,
+            makeConstant(parser, OBJ_VAL(str)));
         popTemp(parser->gc);
       } else {
         prefixRule = getRule(prevType)->prefix;
@@ -684,8 +684,8 @@ static void map(Parser* parser, bool canAssign) {
     }
     if (match(parser, TOKEN_LEFT_SQUARE)) {
       expression(parser);
-      consume(
-          parser, TOKEN_RIGHT_SQUARE, "Expect ']' after expression.");
+      consume(parser, TOKEN_RIGHT_SQUARE,
+          "Expect ']' after expression.");
     } else {
       consume(parser, TOKEN_IDENTIFIER, "Expect identifier or '['.");
       uint16_t constant = identifierConstant(parser, &parser->previous);
@@ -734,8 +734,8 @@ static void namedVariable(Parser* parser, Token name, bool canAssign) {
   if (arg != -1) {
     getOp = OP_GET_LOCAL;
     setOp = OP_SET_LOCAL;
-  } else if ((arg = resolveUpvalue(
-                  parser, parser->currentCompiler, &name)) != -1) {
+  } else if ((arg = resolveUpvalue(parser, parser->currentCompiler,
+                  &name)) != -1) {
     getOp = OP_GET_UPVALUE;
     setOp = OP_SET_UPVALUE;
   } else {
@@ -872,8 +872,8 @@ ParseRule rules[] = {
 };
 // clang-format on
 
-static bool parsePrecedence(
-    Parser* parser, Precedence precedence, bool stopForSoleConst) {
+static bool parsePrecedence(Parser* parser, Precedence precedence,
+    bool stopForSoleConst) {
   advance(parser);
   ParseFn prefixRule = getRule(parser->previous.type)->prefix;
   if (prefixRule == NULL) {
@@ -968,8 +968,8 @@ static void method(Parser* parser) {
       memcmp(parser->previous.start, "init", 4) == 0) {
     type = TYPE_INITIALIZER;
   }
-  function(
-      parser, type, parser->previous.start, parser->previous.length);
+  function(parser, type, parser->previous.start,
+      parser->previous.length);
   emitOpShort(parser, OP_METHOD, constant);
 }
 
@@ -1063,8 +1063,8 @@ static void forStatement(Parser* parser) {
   int exitJump = -1;
   if (!match(parser, TOKEN_SEMICOLON)) {
     expression(parser);
-    consume(
-        parser, TOKEN_SEMICOLON, "Expect ';' after loop condition.");
+    consume(parser, TOKEN_SEMICOLON,
+        "Expect ';' after loop condition.");
 
     // Jump out of the loop if the condition is false.
     exitJump = emitJump(parser, OP_PJMP_IF_FALSE);

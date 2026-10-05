@@ -11,8 +11,8 @@
 bool debugLogGC = false;
 bool debugStressGC = false;
 
-void* reallocate(
-    GC* gc, void* pointer, size_t oldSize, size_t newSize) {
+void* reallocate(GC* gc, void* pointer, size_t oldSize,
+    size_t newSize) {
   gc->bytesAllocated += newSize - oldSize;
   if (newSize > oldSize) {
     if (debugStressGC) {
@@ -114,6 +114,19 @@ static void blackenObject(GC* gc, Obj* object) {
       ObjFunction* function = (ObjFunction*)object;
       markObject(gc, (Obj*)function->name);
       markArray(gc, &function->chunk.constants);
+      for (int i = 0; function->chunk.propertyCaches != NULL &&
+          i < function->chunk.capacity;
+          i++) {
+        PropertyCache* cache = &function->chunk.propertyCaches[i];
+        for (int j = 0; j < cache->count; j++) {
+          CacheEntry* entry = &cache->entries[j];
+          if (entry->valid) {
+            markObject(gc, (Obj*)entry->klass);
+            markObject(gc, (Obj*)entry->name);
+            markValue(gc, entry->method);
+          }
+        }
+      }
       break;
     }
     case OBJ_INSTANCE: {
@@ -157,8 +170,8 @@ static void freeObject(GC* gc, Obj* object) {
     }
     case OBJ_CLOSURE: {
       ObjClosure* closure = (ObjClosure*)object;
-      FREE_ARRAY(
-          gc, ObjUpvalue*, closure->upvalues, closure->upvalueCount);
+      FREE_ARRAY(gc, ObjUpvalue*, closure->upvalues,
+          closure->upvalueCount);
       FREE(gc, ObjClosure, object);
       break;
     }
