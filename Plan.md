@@ -21,12 +21,6 @@ The runtime work we already did and this new compiler work add up. One makes the
 
 clox compiles in a single pass. It has no syntax tree, so it cannot look ahead or look back at the code easily. If we add a pass that works on the finished bytecode, we can look at the whole function and make good decisions. This is a design decision we can explain to the professor.
 
-### What we will be able to show
-
-1. **Before / after bytecode dump** of the same Lox program (shorter, fewer jumps).
-2. **Numbers**: how many instructions were removed, how many bytes saved, how many jumps removed per loop iteration.
-3. **Benchmarks** with each optimization level (`-O0`, `-O1`, `-O2`).
-4. **Proof it is correct**: the full test suite passes at every optimization level, and a script checks that output is identical with and without the optimizer.
 
 ---
 
@@ -34,9 +28,8 @@ clox compiles in a single pass. It has no syntax tree, so it cannot look ahead o
 
 **Goal:** Have a working optimizer pass with the first real optimizations.
 
-### 1. The framework (days 1-3)
+### 1. The framework 
 
-Add `src/optimizer.c` and `src/optimizer.h`.
 
 The hard part of optimizing bytecode is that jumps use byte offsets. If you delete one instruction, every jump over it breaks. So the framework does this:
 
@@ -51,7 +44,7 @@ Also add:
 - A `--dump-bytecode` flag that prints the code after the optimizer. This is our main demo tool.
 - An optimizer stats struct (instructions before/after, bytes before/after, per-pass counts).
 
-### 2. Peephole optimizations (days 4-7)
+### 2. Peephole optimizations 
 
 A peephole pass looks at a small window of 2-3 instructions and replaces patterns with something better. Examples:
 
@@ -66,15 +59,10 @@ A peephole pass looks at a small window of 2-3 instructions and replaces pattern
 
 We only add a pattern if we can explain why it never changes program behavior.
 
-### Done when
-
-- Unoptimized and optimized bytecode both run all existing tests
-- `--dump-bytecode` shows the removed instructions
-- At least 5 peephole patterns work, each with its own test
 
 ---
 
-## Week 2 - Constant folding++, dead code elimination, jump threading (Oct 19 - Oct 25)
+## Week 2 - Constant folding++, dead code elimination, jump threading 
 
 **Goal:** Use the framework to do the classic "cleanup" optimizations.
 
@@ -119,16 +107,9 @@ L1: OP_JUMP L2
 ```
 
 This often happens with nested `if` / `and` / `or` and loops with `break`-like patterns.
-
-### Done when
-
-- We can show a Lox file with obvious dead code and the bytecode dump has none of it
-- CFG can be printed (`--dump-cfg`) as a simple text list of blocks, which is nice for the slides
-- All tests pass at `-O1` and `-O2`
-
 ---
 
-## Week 3 - Loop optimizations (Oct 26 - Nov 1)
+## Week 3 - Loop optimizations 
 
 **Goal:** This is the main feature for the professor. Loops are where programs spend most of their time, so loop work gives the biggest and most visible gains.
 
@@ -185,17 +166,9 @@ for (var i = 0; i < 4; i = i + 1) { sum = sum + i; }
 
 copy the body 4 times and remove the loop check. Only do this when the bound is a literal and the body is small. This one is optional. If Week 3 goes well, we do it. If not, we mention it as future work.
 
-### Done when
-
-- Dumps show for-loops and while-loops with fewer jumps
-- A benchmark with nested loops shows a measurable gain
-- Tests with `break`-like control flow, nested loops, closures capturing the loop variable, and zero-iteration loops all give the same output as `-O0`
-
-> The closure case is important. In Lox, a `for` loop variable captured by a closure has special behavior. We have a test for it, and we must make sure the layout change does not break it.
-
 ---
 
-## Week 4 - Combine, measure, and present (Nov 2 - Nov 8)
+## Week 4 - Combine and measure
 
 **Goal:** Prove it works, show how much it helps, and write everything up.
 
