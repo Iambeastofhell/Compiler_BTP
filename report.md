@@ -285,25 +285,5 @@ Together these give about an **11%** speedup on our numeric benchmark, and the V
 
 In the next four weeks we will add a bytecode optimizer with loop optimizations, which works at compile time. Together, the compiler and the runtime work will give us a more complete optimizing VM.
 
-# 8. Quick commands
 
-```bash
-make                       # build
-make test                  # run all tests
-make compare               # run the benchmark with all 4 configurations
-make MODE=release          # release build
-make checkformat           # check code format
-./build/debug/clox file.lox
-```
 
-# Appendix: To generate the PDF with pandoc
-
-```bash
-pandoc report.md -o report.pdf --pdf-engine=xelatex
-```
-
-If you do not have LaTeX installed, you can make a Word file instead:
-
-```bash
-pandoc report.md -o report.docx
-```
