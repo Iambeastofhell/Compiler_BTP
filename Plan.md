@@ -1,8 +1,7 @@
-# 4 Week Plan - CloX Compiler Optimizations
-
+# 6 Week Plan - CloX Compiler Optimizations
 ## The big idea
 
-So far we made the **runtime** faster (caches, specialized opcodes). For the next 4 weeks we will work on the **compiler side**. We will add a proper **optimizer** that takes the bytecode the compiler produces and makes it smaller and faster *before* the program even runs.
+So far we made the **runtime** faster (caches, specialized opcodes). For the next 6 weeks we will work on the **compiler side**. We will add a proper **optimizer** that takes the bytecode the compiler produces and makes it smaller and faster *before* the program even runs.
 
 This is how real compilers work, so it is a good story for the presentation:
 
@@ -24,7 +23,7 @@ clox compiles in a single pass. It has no syntax tree, so it cannot look ahead o
 
 ---
 
-## Week 1 - Build the optimizer framework + peephole optimizations (Oct 12 - Oct 18)
+## Week 1 - Build the optimizer framework + peephole optimizations 
 
 **Goal:** Have a working optimizer pass with the first real optimizations.
 
@@ -170,7 +169,6 @@ copy the body 4 times and remove the loop check. Only do this when the bound is 
 
 ## Week 4 - Combine and measure
 
-**Goal:** Prove it works, show how much it helps, and write everything up.
 
 ### 1. Combine compiler and runtime optimizations
 
@@ -194,66 +192,3 @@ This gives a clean story: *compiler only*, *runtime only*, *both together*.
 - Fibonacci (calls and recursion, probably little change, which is an honest result)
 - A mixed workload
 
-For each one we report: time, instructions executed, bytecode size.
-
-### 3. Correctness checking
-
-- Run the full test suite at `-O0`, `-O1`, `-O2`
-- Write a small script that runs every `.lox` test file at `-O0` and `-O2` and compares the output. They must match exactly. This is called **differential testing**, and it is a strong thing to say in the presentation.
-
-### 4. Documents
-
-- Update `README.md`, changelog and presentation with the final results
-- Write the 3-4 page report (`.md` first, then pandoc)
-- Prepare 2 or 3 demo screens:
-  1. a small Lox program
-  2. its bytecode at `-O0`
-  3. its bytecode at `-O2`, side by side
-
-### Done when
-
-- One command, `make compare`, reproduces the final table
-- The differential test passes
-- Report and demo are ready
-
----
-
-## Summary table
-
-| Week | Focus | What we can show |
-|------|-------|------------------|
-| 1 | Optimizer framework + peephole | `-O` flags, `--dump-bytecode`, first patterns removed |
-| 2 | Folding, dead code, CFG, jump threading | Dead code gone, CFG print |
-| 3 | Loop optimizations | Fewer jumps per loop iteration, loop info dump, benchmark gain |
-| 4 | Combine, measure, write up | Final table, differential test, report, demo |
-
-## If time gets short
-
-Cut in this order (cut the first one first):
-
-1. Loop unrolling (stretch goal)
-2. Loop-invariant hoisting
-3. Some of the peephole patterns
-
-Keep the framework, constant folding, dead code removal, for-loop layout and the differential test. Together they already make a strong project.
-
-## Things we are deliberately NOT doing (and why)
-
-These are good to mention to the professor, since they show we thought about correctness.
-
-- **Strength reduction like `x * 2` into `x + x`.** In Lox, `+` on strings joins them, while `*` on strings is an error. The two can behave differently, so it is only safe with a type guard. This belongs in the runtime specialization side, not the compiler.
-- **Removing "useless" arithmetic like `x + 0`.** Same reason. If `x` is a string it must still raise an error.
-- **Native JIT.** Too big for this time. It stays as future work.
-
-## Rules for ourselves
-
-- Every optimization gets at least one test where it applies, and one where it must *not* apply.
-- Everything is switchable with `-O0` so we can always compare against the original behavior.
-- No "faster" claims without a number.
-- Commit after every finished task.
-- Be honest in the report: results are for our benchmarks only.
-
-## Files we will touch
-
-- New: `src/optimizer.c`, `src/optimizer.h`, `src/cfg.c`, `src/cfg.h`, `tests/optimizer_test.c`, `scripts/difftest.sh`
-- Changed: `src/compiler.c` (for-loop layout), `src/chunk.c`, `src/chunk.h` (new opcodes), `src/debug.c` (dump and disassembly), `src/main.c` (flags), `src/vm.c` (new opcodes), `Makefile`, `README.md`, `CHANGELOG`
