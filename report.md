@@ -254,13 +254,7 @@ We use a separate pass because the clox compiler works in a single pass and has 
 
 Right now, clox compiles a `for` loop in an awkward way. This is because a single-pass compiler has to write the increment (the `i = i + 1` part) before the body. As a result, every loop iteration does **two backward jumps**. We will move the increment to after the body. Then each iteration needs only **one** jump. We will count the instructions to prove the saving.
 
-## 6.2 How we will make sure it is correct
-
-- Every optimization gets a test where it applies and a test where it must not apply.
-- We run the whole test suite at every optimization level.
-- We run every test program with and without the optimizer, and check the outputs match exactly.
-
-## 6.3 Things we will not do
+## 6.2 Things we will not do
 
 Some optimizations that work in static languages are **unsafe** in Lox. For example, changing `x * 2` into `x + x` is wrong if `x` is a string. `+` joins strings, but `*` on a string is an error. We keep such changes out of the compiler, or we only use them behind a type check at runtime.
 
@@ -277,4 +271,4 @@ We started with a normal bytecode interpreter that repeats the same work again a
 
 Together these give about an **11%** speedup on our numeric benchmark, and the VM keeps the same behavior as before. The general approach is the same one real dynamic language engines use: watch what the program does make the common case fast and keep a safe fallback.
 
-In the next four weeks we will add a bytecode optimizer with loop optimizations, which works at compile time. Together, the compiler and the runtime work will give us a more complete optimizing VM.
+In the next six weeks we will add a bytecode optimizer with loop optimizations, which works at compile time. Together, the compiler and the runtime work will give us a more complete optimizing VM.
