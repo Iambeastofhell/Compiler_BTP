@@ -1,5 +1,5 @@
 ---
-title: "Making the CloX Virtual Machine Faster"
+title: "Understanding JIT Optimizations"
 subtitle: "Progress Report: Runtime Optimizations and Plan for Compiler Optimizations"
 author:
   - "Vishesh Srivastava (112301037)"
@@ -11,9 +11,7 @@ fontsize: 11pt
 
 # 1. Introduction
 
-This report explains what we have done so far in our project, and what we plan to do next.
-
-Our project is about making an existing interpreter run faster. The interpreter is called **clox**. We did not write clox from scratch. We started with a working clox and added **optimizations** to it. An optimization is a change that makes a program run faster (or use less memory) without changing what the program does.
+This BTP project is about learning about JIT Optimizations. For this we are using an existing interpreter. The interpreter is called **clox**. We did not write clox from scratch. We started with a working clox and added **optimizations** to it.
 
 The most important rule of our project is this: **the optimized version must always give the same answer as the original version.** Being fast is not useful if the answer is wrong.
 
@@ -58,7 +56,7 @@ Lox is a **dynamic language**. This means the type of a value is only known when
 
 clox is a **bytecode virtual machine** (VM). It works in two steps:
 
-1. **The compiler** reads the Lox source code and turns it into **bytecode**. Bytecode is a list of small, simple instructions like `OP_CONSTANT`, `OP_ADD` and `OP_GET_LOCAL`.
+1. **The compiler** reads the Lox source code and turns it into **bytecode**.
 2. **The VM** runs the bytecode, one instruction at a time, in a loop. It is a **stack machine**: instructions take values from a stack and put results back on the stack.
 
 For example, `2 + 3` becomes roughly:
@@ -88,9 +86,9 @@ Our work removes some of this repeated work.
 
 **Inline cache.** A small memory placed at one spot in the bytecode. It remembers the result of an expensive lookup, so next time we skip the lookup. For example, it can remember "for class `Counter`, the method `value` is *this function*". The cache does **not** store arguments or return values, because those can be different every time.
 
-**Monomorphic and polymorphic cache.** A monomorphic cache remembers one answer. Think of one sticky note. A polymorphic cache remembers several answers, like a small notebook. Ours remembers up to 4.
+**Monomorphic and polymorphic cache.** A monomorphic cache remembers one answer. Think of one sticky note. A polymorphic cache remembers several answers like a small notebook. Ours remembers up to 4.
 
-**Memoization.** Saving the *return value* of a function for given arguments. We do **not** do this. It is unsafe in Lox because a function can print something, change a global variable, or change an object. Skipping the call would skip those effects.
+**Memoization.** Saving the *return value* of a function for given arguments. We do **not** do this. It is unsafe in Lox because a function can print something change a global variable or change an object. Skipping the call would skip those effects.
 
 **Constant folding.** Calculating things at compile time. `2 + 3 * 4` becomes just `14` before the program even runs.
 
@@ -100,7 +98,7 @@ Our work removes some of this repeated work.
 
 # 4. What we have done so far
 
-We worked on six things. Most of them work at **runtime**. 
+We worked on six things. Most of them work at **runtime**.
 
 ## 4.1 From one-entry cache to a four-entry cache
 
@@ -120,7 +118,7 @@ How it works on every property access:
 3. If not found (a **miss**), do the normal lookup and save the result.
 4. If all 4 entries are full, replace one using round-robin (take turns).
 
-We added tests for two cases: the same class with many objects, and different classes with the same property name.
+We have tests for two cases in out benchmarks: the same class with many objects and different classes with the same property name.
 
 ## 4.2 Faster direct method calls
 
@@ -158,8 +156,6 @@ function A, offset 12 -> 5000 times
 function A, offset 25 -> 3 times
 function B, offset 12 -> 800000 times
 ```
-
-This matters a lot for specialization. One `OP_ADD` may always get numbers, while a different `OP_ADD` somewhere else always gets strings. They must not share their information.
 
 ## 4.4 Compile-time constant folding
 
@@ -207,7 +203,7 @@ To make sure our claims are real, we built a benchmark system. Each benchmark:
 One command, `make compare`, builds and runs four configurations:
 
 | Configuration | Constant folding | Method cache | Numeric specialization |
-|---|:---:|:---:|:---:|
+| --- | :---: | :---: | :---: |
 | `off` | Off | Off | Off |
 | `cache` | On | On | Off |
 | `types` | On | Off | On |
@@ -215,10 +211,10 @@ One command, `make compare`, builds and runs four configurations:
 
 # 5. Results
 
-This is a typical result from our combined benchmark. The workload has a large numeric loop and some method calls.
+This is a result from one run of our benchmarking tests. The workload has a large numeric loop and some method calls.
 
 | Configuration | Mean time | Speedup vs `off` |
-|---|---:|---:|
+| --- | ---: | ---: |
 | All optimizations off | 97.602 ms | 0.00% |
 | Method cache only | 92.728 ms | 4.99% |
 | Numeric specialization only | 86.244 ms | 11.64% |
@@ -233,9 +229,9 @@ What we learn from this:
 
 The exact numbers change a little from run to run, because they depend on the machine and what else it is doing. These results are for **our** benchmarks. They are not a promise of the same speedup for every Lox program.
 
-All existing tests continue to pass after our changes.
+All correctness tests pass after our changes.
 
-# 6. Plan for the second half of our BTP 
+# 6. Plan for the second half of our BTP
 
 Up to now, almost all of our work was in the **runtime** (the VM). In the next 6 weeks, we will work on the **compiler side**.
 
@@ -248,7 +244,7 @@ source code -> compiler -> bytecode -> NEW OPTIMIZER -> better bytecode -> VM
 We use a separate pass because the clox compiler works in a single pass and has no syntax tree. After the whole function is compiled, an optimizer pass can look at all of it and make better decisions. The compiler optimizer will be switchable with flags `-O0`, `-O1` and `-O2`, so we can always compare with the original behavior.
 
 | Week | Work | What we can show |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Optimizer framework, bytecode dump, and **peephole optimizations** (replace small instruction patterns with better ones, such as removing a constant that is pushed and then immediately popped) | Before/after bytecode |
 | 2 | More **constant folding**, removing **dead code** (code that can never run), removing branches with constant conditions like `if (false)`, **jump threading**, and a **control flow graph** | Smaller bytecode |
 | 3 | **Loop optimizations**: a better `for` loop layout, `while` loop rotation, loop detection, and moving unchanging values out of loops | Fewer jumps per iteration |
@@ -268,8 +264,6 @@ Right now, clox compiles a `for` loop in an awkward way. This is because a singl
 
 Some optimizations that work in static languages are **unsafe** in Lox. For example, changing `x * 2` into `x + x` is wrong if `x` is a string. `+` joins strings, but `*` on a string is an error. We keep such changes out of the compiler, or we only use them behind a type check at runtime.
 
-We are also not building a native machine-code JIT in this project. It needs much more work, such as deoptimization and garbage collector support. We list it as future work.
-
 # 7. Conclusion
 
 We started with a normal bytecode interpreter that repeats the same work again and again. We added:
@@ -281,9 +275,6 @@ We started with a normal bytecode interpreter that repeats the same work again a
 - runtime type feedback with guarded numeric specialization
 - a benchmark system to measure it all
 
-Together these give about an **11%** speedup on our numeric benchmark, and the VM keeps the same behavior as before. The general approach is the same one real dynamic language engines use: watch what the program does, make the common case fast, and keep a safe fallback.
+Together these give about an **11%** speedup on our numeric benchmark, and the VM keeps the same behavior as before. The general approach is the same one real dynamic language engines use: watch what the program does make the common case fast and keep a safe fallback.
 
 In the next four weeks we will add a bytecode optimizer with loop optimizations, which works at compile time. Together, the compiler and the runtime work will give us a more complete optimizing VM.
-
-
-
