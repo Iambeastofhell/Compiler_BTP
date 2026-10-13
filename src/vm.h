@@ -46,6 +46,7 @@ typedef struct {
   GC gc;
   bool enableHotPropertyCache;
   bool enableTypeSpecialization;
+  bool enableHotLoopDetection;
 } VM;
 
 typedef enum {

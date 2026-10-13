@@ -586,6 +586,7 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   vm->stringClass = NULL;
   vm->enableHotPropertyCache = true;
   vm->enableTypeSpecialization = true;
+  vm->enableHotLoopDetection = true;
 
   vm->initString = copyString(&vm->gc, &vm->strings, "init", 4);
   initListClass(vm);
@@ -1596,7 +1597,17 @@ static InterpretResult run(VM* vm) {
         NEXT;
       }
       CASE(OP_LOOP) {
+        size_t backEdge =
+            (size_t)(frame->ip - frame->function->chunk.code - 1);
         uint16_t offset = READ_SHORT();
+        size_t header =
+            (size_t)(frame->ip - frame->function->chunk.code - offset);
+        Chunk* chunk = &frame->function->chunk;
+        chunk->executionCounts[backEdge]++;
+        if (vm->enableHotLoopDetection &&
+            chunk->executionCounts[backEdge] >= HOT_THRESHOLD) {
+          chunk->hotLoopHeaders[header] = 1;
+        }
         frame->ip -= offset;
         NEXT;
       }

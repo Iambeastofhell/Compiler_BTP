@@ -95,6 +95,7 @@ typedef struct {
   uint8_t* code;
   int* lines;
   uint64_t* executionCounts;
+  uint8_t* hotLoopHeaders;
   PropertyCache* propertyCaches;
   TypeFeedback* leftTypes;
   TypeFeedback* rightTypes;
