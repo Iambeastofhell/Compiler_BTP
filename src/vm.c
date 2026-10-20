@@ -587,6 +587,7 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
   vm->enableHotPropertyCache = true;
   vm->enableTypeSpecialization = true;
   vm->enableHotLoopDetection = true;
+  vm->jit = jitCreate();
 
   vm->initString = copyString(&vm->gc, &vm->strings, "init", 4);
   initListClass(vm);
@@ -607,6 +608,8 @@ void initVM(VM* vm, FILE* fout, FILE* ferr) {
 }
 
 void freeVM(VM* vm) {
+  jitFree(vm->jit);
+  vm->jit = NULL;
   freeValueArray(&vm->gc, &vm->args);
   freeTable(&vm->gc, &vm->globals);
   freeValueArray(&vm->gc, &vm->globalSlots);
@@ -1607,8 +1610,19 @@ static InterpretResult run(VM* vm) {
         if (vm->enableHotLoopDetection &&
             chunk->executionCounts[backEdge] >= HOT_THRESHOLD) {
           chunk->hotLoopHeaders[header] = 1;
+          if (chunk->jitLoops[header] == NULL) {
+            chunk->jitLoops[header] =
+                jitCompileLoop(vm->jit, chunk, header, backEdge);
+            chunk->hotLoopHeaders[header] = 2;
+          }
         }
         frame->ip -= offset;
+        JitLoop* jitLoop = (JitLoop*)chunk->jitLoops[header];
+        if (jitLoop != NULL) {
+          if (jitLoop->entry((uint64_t*)frame->slots) != 0) {
+            frame->ip = chunk->code + jitLoop->exit;
+          }
+        }
         NEXT;
       }
       CASE(OP_CALL) {

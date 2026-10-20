@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "gc.h"
+#include "jit.h"
 #include "object.h"
 #include "table.h"
 #include "value.h"
@@ -47,6 +48,7 @@ typedef struct {
   bool enableHotPropertyCache;
   bool enableTypeSpecialization;
   bool enableHotLoopDetection;
+  JitState* jit;
 } VM;
 
 typedef enum {

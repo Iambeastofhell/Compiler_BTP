@@ -1,5 +1,70 @@
 # CHANGELOG
 
+## 2026-10-20 - First LLVM native JIT prototype
+
+CloX now contains a working, deliberately restricted native JIT prototype
+using LLVM ORC LLJIT. The VM starts by interpreting bytecode, counts backward
+loop edges, and attempts native compilation when a loop reaches
+`HOT_THRESHOLD`.
+
+The current JIT recognizes compiler-generated numeric local loops of the form:
+
+```lox
+while (i < limit) {
+  sum = sum + i;
+  i = i + increment;
+}
+```
+
+LLVM generates machine code in executable memory for the loop. The generated
+code reads and updates NaN-boxed numeric local slots directly. Initial numeric
+guards protect entry to native code; unsupported loop shapes and failed guards
+remain on the normal interpreter path.
+
+The JIT now detects the host target, CPU features, and data layout, configures
+LLVM's target machine and ORC builder accordingly, and runs an `O3` pass
+pipeline before materialization. The target-dependent configuration is isolated
+from bytecode recognition and interpreter fallback. The current warmed
+benchmark remains slower than the adaptive interpreter, so this is a correctness
+and backend-readiness milestone rather than a performance claim.
+
+This is not yet a full-language JIT. Objects, strings, closures, arbitrary
+calls, dynamic property access, and general deoptimization are still handled
+by the interpreter.
+
+### Build and benchmark
+
+LLVM development packages and `llvm-config` are required:
+
+```bash
+sudo dnf install llvm llvm-devel clang
+make MODE=release jit-bench
+```
+
+The benchmark compares three configurations of the same numeric workload:
+
+```bash
+./build/release/jit_bench --filter JIT
+```
+
+`Baseline` disables the existing adaptive caches and specialization.
+`AdaptiveInterpreter` enables those runtime optimizations but keeps native JIT
+disabled. `NativeLoop` enables both adaptive optimizations and LLVM native
+compilation after the loop becomes hot. The function is warmed before timed
+samples, so LLVM initialization and first compilation are not included in the
+reported steady-state samples.
+
+Latest warmed benchmark results:
+
+| Configuration | Mean |
+| --- | ---: |
+| `JIT.NativeLoop` | 554.588 ms |
+| `JIT.AdaptiveInterpreter` | 476.587 ms |
+| `JIT.Baseline` | 516.535 ms |
+
+The native loop is currently slower than the adaptive interpreter, so these
+results establish the prototype's performance baseline rather than a speedup.
+
 ## Week 3 - Polymorphic Caching
 
 ### What did we build?
