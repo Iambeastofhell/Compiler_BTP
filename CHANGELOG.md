@@ -65,6 +65,13 @@ Latest warmed benchmark results:
 The native loop is currently slower than the adaptive interpreter, so these
 results establish the prototype's performance baseline rather than a speedup.
 
+Added a separate LLVM vector-kernel benchmark for contiguous `double` arrays.
+The generated kernel processes eight values per batch and handles the scalar
+remainder. It reports whether the host exposes AVX-512F and compares the
+runtime-generated vector kernel with a scalar C loop. This is intentionally a
+backend benchmark: dynamic CloX lists are boxed values and are not yet safe for
+direct AVX-512 processing.
+
 ## Week 3 - Polymorphic Caching
 
 ### What did we build?
