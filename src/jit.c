@@ -17,6 +17,7 @@
 struct JitState {
   LLVMOrcLLJITRef lljit;
   LLVMTargetMachineRef targetMachine;
+  char* hostFeatures;
   unsigned nextId;
 };
 
@@ -121,8 +122,10 @@ JitState* jitCreate(void) {
       LLVMCodeModelDefault);
   LLVMDisposeMessage(triple);
   LLVMDisposeMessage(cpu);
+  jit->hostFeatures = features == NULL ? strdup("") : strdup(features);
   LLVMDisposeMessage(features);
   if (jit->targetMachine == NULL) {
+    free(jit->hostFeatures);
     free(jit);
     return NULL;
   }
@@ -133,6 +136,7 @@ JitState* jitCreate(void) {
   if (error != NULL) {
     reportError(error);
     LLVMDisposeTargetMachine(jit->targetMachine);
+    free(jit->hostFeatures);
     free(jit);
     return NULL;
   }
@@ -142,6 +146,7 @@ JitState* jitCreate(void) {
   if (error != NULL) {
     reportError(error);
     LLVMDisposeTargetMachine(jit->targetMachine);
+    free(jit->hostFeatures);
     free(jit);
     return NULL;
   }
@@ -154,7 +159,27 @@ void jitFree(JitState* jit) {
   }
   reportError(LLVMOrcDisposeLLJIT(jit->lljit));
   LLVMDisposeTargetMachine(jit->targetMachine);
+  free(jit->hostFeatures);
   free(jit);
+}
+
+bool jitHasHostFeature(const JitState* jit, const char* feature) {
+  if (jit == NULL || jit->hostFeatures == NULL || feature == NULL) {
+    return false;
+  }
+  size_t length = strlen(feature);
+  const char* cursor = jit->hostFeatures;
+  while ((cursor = strstr(cursor, feature)) != NULL) {
+    bool startsFeature = cursor == jit->hostFeatures ||
+        cursor[-1] == ',' || cursor[-1] == '+';
+    bool endsFeature = cursor[length] == '\0' ||
+        cursor[length] == ',' || cursor[length] == '-';
+    if (startsFeature && endsFeature) {
+      return cursor[0] == '+';
+    }
+    cursor += length;
+  }
+  return false;
 }
 
 JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
@@ -178,8 +203,10 @@ JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
   char* triple = LLVMGetDefaultTargetTriple();
   LLVMSetTarget(module, triple);
   LLVMDisposeMessage(triple);
-  LLVMSetModuleDataLayout(module,
-      LLVMCreateTargetDataLayout(jit->targetMachine));
+  LLVMTargetDataRef targetData =
+      LLVMCreateTargetDataLayout(jit->targetMachine);
+  LLVMSetModuleDataLayout(module, targetData);
+  LLVMDisposeTargetData(targetData);
   LLVMTypeRef i64 = LLVMInt64TypeInContext(context);
   LLVMTypeRef slotsType = LLVMPointerType(i64, 0);
   LLVMTypeRef functionType =
@@ -294,4 +321,167 @@ JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
   loop->entry = (uint64_t (*)(uint64_t*))((uintptr_t)address);
   loop->exit = exit;
   return loop;
+}
+
+JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
+  if (jit == NULL) {
+    return NULL;
+  }
+
+  char name[32];
+  snprintf(name, sizeof(name), "clox_vector_add_%u", jit->nextId++);
+  LLVMContextRef context = LLVMContextCreate();
+  LLVMOrcThreadSafeContextRef threadSafeContext =
+      LLVMOrcCreateNewThreadSafeContextFromLLVMContext(context);
+  LLVMModuleRef module =
+      LLVMModuleCreateWithNameInContext(name, context);
+  char* triple = LLVMGetDefaultTargetTriple();
+  LLVMSetTarget(module, triple);
+  LLVMDisposeMessage(triple);
+  LLVMTargetDataRef targetData =
+      LLVMCreateTargetDataLayout(jit->targetMachine);
+  LLVMSetModuleDataLayout(module, targetData);
+  LLVMDisposeTargetData(targetData);
+
+  LLVMTypeRef i64 = LLVMInt64TypeInContext(context);
+  LLVMTypeRef doubleType = LLVMDoubleTypeInContext(context);
+  LLVMTypeRef doublePointer = LLVMPointerType(doubleType, 0);
+  unsigned vectorWidth = jitHasHostFeature(jit, "avx512f") ? 8 : 4;
+  LLVMTypeRef vectorType = LLVMVectorType(doubleType, vectorWidth);
+  LLVMTypeRef vectorPointer = LLVMPointerType(vectorType, 0);
+  LLVMTypeRef parameters[] = { doublePointer, doublePointer,
+    doublePointer, i64 };
+  LLVMTypeRef functionType = LLVMFunctionType(
+      LLVMVoidTypeInContext(context), parameters, 4, false);
+  LLVMValueRef function = LLVMAddFunction(module, name, functionType);
+  LLVMBuilderRef builder = LLVMCreateBuilderInContext(context);
+
+  LLVMBasicBlockRef entry =
+      LLVMAppendBasicBlockInContext(context, function, "entry");
+  LLVMBasicBlockRef vectorCheck =
+      LLVMAppendBasicBlockInContext(context, function, "vector_check");
+  LLVMBasicBlockRef vectorLoop =
+      LLVMAppendBasicBlockInContext(context, function, "vector_loop");
+  LLVMBasicBlockRef scalarCheck =
+      LLVMAppendBasicBlockInContext(context, function, "scalar_check");
+  LLVMBasicBlockRef scalarLoop =
+      LLVMAppendBasicBlockInContext(context, function, "scalar_loop");
+  LLVMBasicBlockRef scalarBody =
+      LLVMAppendBasicBlockInContext(context, function, "scalar_body");
+  LLVMBasicBlockRef done =
+      LLVMAppendBasicBlockInContext(context, function, "done");
+
+  LLVMValueRef destination = LLVMGetParam(function, 0);
+  LLVMValueRef left = LLVMGetParam(function, 1);
+  LLVMValueRef right = LLVMGetParam(function, 2);
+  LLVMValueRef count = LLVMGetParam(function, 3);
+  LLVMValueRef zero = LLVMConstInt(i64, 0, false);
+  LLVMValueRef width = LLVMConstInt(i64, vectorWidth, false);
+
+  LLVMPositionBuilderAtEnd(builder, entry);
+  LLVMBuildBr(builder, vectorCheck);
+
+  LLVMPositionBuilderAtEnd(builder, vectorCheck);
+  LLVMValueRef vectorIndex = LLVMBuildPhi(builder, i64, "vector_index");
+  LLVMAddIncoming(vectorIndex, &zero, &entry, 1);
+  LLVMValueRef enough = LLVMBuildICmp(builder, LLVMIntULE,
+      LLVMBuildAdd(builder, vectorIndex, width, "vector_end"), count,
+      "has_vector_batch");
+  LLVMBuildCondBr(builder, enough, vectorLoop, scalarCheck);
+
+  LLVMPositionBuilderAtEnd(builder, vectorLoop);
+  LLVMValueRef vectorDestination = LLVMBuildBitCast(builder,
+      destination, vectorPointer, "vector_dst");
+  LLVMValueRef vectorLeft =
+      LLVMBuildBitCast(builder, left, vectorPointer, "vector_left");
+  LLVMValueRef vectorRight =
+      LLVMBuildBitCast(builder, right, vectorPointer, "vector_right");
+  LLVMValueRef vectorOffset =
+      LLVMBuildUDiv(builder, vectorIndex, width, "vector_offset");
+  LLVMValueRef destinationAddress = LLVMBuildGEP2(builder, vectorType,
+      vectorDestination, &vectorOffset, 1, "vector_dst_address");
+  LLVMValueRef leftAddress = LLVMBuildGEP2(builder, vectorType,
+      vectorLeft, &vectorOffset, 1, "vector_left_address");
+  LLVMValueRef rightAddress = LLVMBuildGEP2(builder, vectorType,
+      vectorRight, &vectorOffset, 1, "vector_right_address");
+  LLVMValueRef leftValues =
+      LLVMBuildLoad2(builder, vectorType, leftAddress, "left_values");
+  LLVMValueRef rightValues =
+      LLVMBuildLoad2(builder, vectorType, rightAddress, "right_values");
+  LLVMBuildStore(builder,
+      LLVMBuildFAdd(builder, leftValues, rightValues, "vector_sum"),
+      destinationAddress);
+  LLVMValueRef nextVectorIndex =
+      LLVMBuildAdd(builder, vectorIndex, width, "next_vector_index");
+  LLVMBuildBr(builder, vectorCheck);
+  LLVMAddIncoming(vectorIndex, &nextVectorIndex, &vectorLoop, 1);
+
+  LLVMPositionBuilderAtEnd(builder, scalarCheck);
+  LLVMValueRef scalarIndex = LLVMBuildPhi(builder, i64, "scalar_index");
+  LLVMAddIncoming(scalarIndex, &vectorIndex, &vectorCheck, 1);
+  LLVMValueRef hasScalar = LLVMBuildICmp(builder, LLVMIntULT,
+      scalarIndex, count, "has_scalar");
+  LLVMBuildCondBr(builder, hasScalar, scalarLoop, done);
+
+  LLVMPositionBuilderAtEnd(builder, scalarLoop);
+  LLVMBuildBr(builder, scalarBody);
+
+  LLVMPositionBuilderAtEnd(builder, scalarBody);
+  LLVMValueRef scalarDestination = LLVMBuildGEP2(builder, doubleType,
+      destination, &scalarIndex, 1, "scalar_dst_address");
+  LLVMValueRef scalarLeft = LLVMBuildGEP2(builder, doubleType, left,
+      &scalarIndex, 1, "scalar_left_address");
+  LLVMValueRef scalarRight = LLVMBuildGEP2(builder, doubleType, right,
+      &scalarIndex, 1, "scalar_right_address");
+  LLVMValueRef leftValue =
+      LLVMBuildLoad2(builder, doubleType, scalarLeft, "left_value");
+  LLVMValueRef rightValue =
+      LLVMBuildLoad2(builder, doubleType, scalarRight, "right_value");
+  LLVMPositionBuilderAtEnd(builder, scalarBody);
+  LLVMBuildStore(builder,
+      LLVMBuildFAdd(builder, leftValue, rightValue, "scalar_sum"),
+      scalarDestination);
+  LLVMValueRef nextScalarIndex = LLVMBuildAdd(builder, scalarIndex,
+      LLVMConstInt(i64, 1, false), "next_scalar_index");
+  LLVMBuildBr(builder, scalarCheck);
+  LLVMAddIncoming(scalarIndex, &nextScalarIndex, &scalarBody, 1);
+
+  LLVMPositionBuilderAtEnd(builder, done);
+  LLVMBuildRetVoid(builder);
+  LLVMDisposeBuilder(builder);
+
+  LLVMPassBuilderOptionsRef passOptions =
+      LLVMCreatePassBuilderOptions();
+  LLVMErrorRef passError = LLVMRunPasses(module, "default<O3>",
+      jit->targetMachine, passOptions);
+  LLVMDisposePassBuilderOptions(passOptions);
+  if (passError != NULL) {
+    reportError(passError);
+    return NULL;
+  }
+
+  LLVMOrcThreadSafeModuleRef threadSafeModule =
+      LLVMOrcCreateNewThreadSafeModule(module, threadSafeContext);
+  LLVMOrcJITDylibRef dylib = LLVMOrcLLJITGetMainJITDylib(jit->lljit);
+  LLVMErrorRef error =
+      LLVMOrcLLJITAddLLVMIRModule(jit->lljit, dylib, threadSafeModule);
+  if (error != NULL) {
+    reportError(error);
+    return NULL;
+  }
+  LLVMOrcExecutorAddress address;
+  error = LLVMOrcLLJITLookup(jit->lljit, &address, name);
+  if (error != NULL) {
+    reportError(error);
+    return NULL;
+  }
+
+  JitVectorKernel* kernel = calloc(1, sizeof(*kernel));
+  if (kernel == NULL) {
+    return NULL;
+  }
+  kernel->entry = (void (*)(double*, const double*, const double*,
+      uint64_t))(uintptr_t)address;
+  kernel->vectorWidth = vectorWidth;
+  return kernel;
 }

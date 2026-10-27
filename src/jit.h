@@ -15,9 +15,17 @@ typedef struct {
   size_t exit;
 } JitLoop;
 
+typedef struct {
+  void (*entry)(double* destination, const double* left,
+      const double* right, uint64_t count);
+  unsigned vectorWidth;
+} JitVectorKernel;
+
 JitState* jitCreate(void);
 void jitFree(JitState* jit);
+bool jitHasHostFeature(const JitState* jit, const char* feature);
 JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
     size_t backEdge);
+JitVectorKernel* jitCompileVectorAdd(JitState* jit);
 
 #endif

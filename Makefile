@@ -215,6 +215,11 @@ jit-bench: MODE=release
 jit-bench: build/release/jit_bench
 	./build/release/jit_bench --filter JIT
 
+.PHONY: jit-vector-bench
+jit-vector-bench: MODE=release
+jit-vector-bench: build/release/jit_vector_bench
+	./build/release/jit_vector_bench --filter Vector
+
 # Build main target.
 .PHONY: build
 build: $(main_target)
