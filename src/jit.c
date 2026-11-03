@@ -175,7 +175,7 @@ bool jitHasHostFeature(const JitState* jit, const char* feature) {
     bool endsFeature = cursor[length] == '\0' ||
         cursor[length] == ',' || cursor[length] == '-';
     if (startsFeature && endsFeature) {
-      return cursor[0] == '+';
+      return cursor > jit->hostFeatures && cursor[-1] == '+';
     }
     cursor += length;
   }
