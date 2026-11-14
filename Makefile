@@ -215,13 +215,13 @@ compare:
 .PHONY: jit-bench
 jit-bench: MODE=release
 jit-bench: build/release/jit_bench
-	./build/release/jit_bench --filter JIT
+	./build/release/jit_bench --filter=JIT.*
 
 .PHONY: jit-vector-bench
 jit-vector-bench: MODE=release
 jit-vector-bench: build/release/jit_vector_bench
 	@echo "	AVX benchmarks: memory-bound add and compute-bound FMA, no-AVX vs host vector"
-	./build/release/jit_vector_bench --filter Vector
+	./build/release/jit_vector_bench --filter=Vector.*
 
 # Build main target.
 .PHONY: build

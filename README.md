@@ -59,7 +59,7 @@ make MODE=release jit-bench
 Or run the built benchmark directly:
 
 ```bash
-./build/release/jit_bench --filter JIT
+./build/release/jit_bench --filter=JIT.*
 ```
 
 The output contains three workloads:
@@ -81,6 +81,21 @@ generation, so later machine-dependent optimizations can be added at the LLVM
 backend boundary. On the current benchmark, the prototype is still slower than
 the adaptive interpreter; this is an investigation baseline, not a claimed
 speedup.
+
+## AVX benchmark
+
+The vector benchmark compares no-AVX scalar code with an LLVM kernel compiled
+for the host. On the AVX-512 machine used for testing, the memory-bound add
+workload was slower with 512-bit vectors (45.5 ms versus 37.0 ms for the
+scalar controls). The compute-bound FMA workload was faster: 51.5 ms with the
+AVX-512 kernel versus 111.1 ms for LLVM scalar and 114.1 ms for scalar C.
+
+Run it with:
+
+```bash
+make MODE=release jit-vector-bench
+./build/release/jit_vector_bench --filter=FMA.*
+```
 
 ## Tests
 
