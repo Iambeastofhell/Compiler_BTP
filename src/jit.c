@@ -93,7 +93,7 @@ static bool recognizeLoop(Chunk* chunk, size_t header, size_t backEdge,
 #endif
 }
 
-JitState* jitCreate(void) {
+static JitState* jitCreateWithFeatures(const char* requestedFeatures) {
   if (LLVMInitializeNativeTarget() != 0 ||
       LLVMInitializeNativeAsmPrinter() != 0) {
     return NULL;
@@ -105,7 +105,9 @@ JitState* jitCreate(void) {
   }
   char* triple = LLVMGetDefaultTargetTriple();
   char* cpu = LLVMGetHostCPUName();
-  char* features = LLVMGetHostCPUFeatures();
+  char* hostFeatures = LLVMGetHostCPUFeatures();
+  const char* features = requestedFeatures == NULL ?
+      hostFeatures : requestedFeatures;
   LLVMTargetRef target;
   char* targetError = NULL;
   if (LLVMGetTargetFromTriple(triple, &target, &targetError) != 0) {
@@ -113,34 +115,43 @@ JitState* jitCreate(void) {
     LLVMDisposeMessage(targetError);
     LLVMDisposeMessage(triple);
     LLVMDisposeMessage(cpu);
-    LLVMDisposeMessage(features);
+    LLVMDisposeMessage(hostFeatures);
     free(jit);
     return NULL;
   }
   jit->targetMachine = LLVMCreateTargetMachine(target, triple, cpu,
       features, LLVMCodeGenLevelAggressive, LLVMRelocDefault,
       LLVMCodeModelDefault);
+  LLVMTargetMachineRef orcTargetMachine = LLVMCreateTargetMachine(target,
+      triple, cpu, features, LLVMCodeGenLevelAggressive, LLVMRelocDefault,
+      LLVMCodeModelDefault);
   LLVMDisposeMessage(triple);
   LLVMDisposeMessage(cpu);
   jit->hostFeatures = features == NULL ? strdup("") : strdup(features);
-  LLVMDisposeMessage(features);
+  LLVMDisposeMessage(hostFeatures);
   if (jit->targetMachine == NULL) {
     free(jit->hostFeatures);
     free(jit);
     return NULL;
   }
+  if (orcTargetMachine == NULL) {
+    LLVMDisposeTargetMachine(jit->targetMachine);
+    free(jit->hostFeatures);
+    free(jit);
+    return NULL;
+  }
 
-  LLVMOrcJITTargetMachineBuilderRef targetBuilder;
-  LLVMErrorRef error =
-      LLVMOrcJITTargetMachineBuilderDetectHost(&targetBuilder);
-  if (error != NULL) {
-    reportError(error);
+  LLVMOrcJITTargetMachineBuilderRef targetBuilder =
+      LLVMOrcJITTargetMachineBuilderCreateFromTargetMachine(
+          orcTargetMachine);
+  if (targetBuilder == NULL) {
     LLVMDisposeTargetMachine(jit->targetMachine);
     free(jit->hostFeatures);
     free(jit);
     return NULL;
   }
   LLVMOrcLLJITBuilderRef builder = LLVMOrcCreateLLJITBuilder();
+  LLVMErrorRef error;
   LLVMOrcLLJITBuilderSetJITTargetMachineBuilder(builder, targetBuilder);
   error = LLVMOrcCreateLLJIT(&jit->lljit, builder);
   if (error != NULL) {
@@ -151,6 +162,15 @@ JitState* jitCreate(void) {
     return NULL;
   }
   return jit;
+}
+
+JitState* jitCreate(void) {
+  return jitCreateWithFeatures(NULL);
+}
+
+JitState* jitCreateNoAvx(void) {
+  return jitCreateWithFeatures(
+      "-avx,-avx2,-avx512f,-avx512dq,-avx512cd,-avx512bw,-avx512vl,-fma");
 }
 
 void jitFree(JitState* jit) {
@@ -324,12 +344,22 @@ JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
 }
 
 JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
+  unsigned vectorWidth = jitHasHostFeature(jit, "avx512f") ? 8 : 4;
+  return jitCompileVectorAddWidth(jit, vectorWidth);
+}
+
+static JitVectorKernel* jitCompileVectorKernelWidth(JitState* jit,
+    unsigned vectorWidth, bool fusedMultiplyAdd) {
   if (jit == NULL) {
+    return NULL;
+  }
+  if (vectorWidth == 0 || vectorWidth > 8) {
     return NULL;
   }
 
   char name[32];
-  snprintf(name, sizeof(name), "clox_vector_add_%u", jit->nextId++);
+  snprintf(name, sizeof(name), "clox_vector_%s_%u",
+      fusedMultiplyAdd ? "fma" : "add", jit->nextId++);
   LLVMContextRef context = LLVMContextCreate();
   LLVMOrcThreadSafeContextRef threadSafeContext =
       LLVMOrcCreateNewThreadSafeContextFromLLVMContext(context);
@@ -346,7 +376,6 @@ JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
   LLVMTypeRef i64 = LLVMInt64TypeInContext(context);
   LLVMTypeRef doubleType = LLVMDoubleTypeInContext(context);
   LLVMTypeRef doublePointer = LLVMPointerType(doubleType, 0);
-  unsigned vectorWidth = jitHasHostFeature(jit, "avx512f") ? 8 : 4;
   LLVMTypeRef vectorType = LLVMVectorType(doubleType, vectorWidth);
   LLVMTypeRef vectorPointer = LLVMPointerType(vectorType, 0);
   LLVMTypeRef parameters[] = { doublePointer, doublePointer,
@@ -408,9 +437,24 @@ JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
       LLVMBuildLoad2(builder, vectorType, leftAddress, "left_values");
   LLVMValueRef rightValues =
       LLVMBuildLoad2(builder, vectorType, rightAddress, "right_values");
+  LLVMValueRef vectorSum;
+  if (fusedMultiplyAdd) {
+    LLVMValueRef destinationValues =
+        LLVMBuildLoad2(builder, vectorType, destinationAddress,
+            "destination_values");
+    vectorSum = destinationValues;
+    for (unsigned repetition = 0; repetition < 8; repetition++) {
+      vectorSum = LLVMBuildFAdd(builder,
+          LLVMBuildFMul(builder, vectorSum, leftValues,
+              "vector_product"),
+          rightValues, "vector_fma");
+    }
+  } else {
+    vectorSum = LLVMBuildFAdd(builder, leftValues, rightValues,
+        "vector_sum");
+  }
   LLVMBuildStore(builder,
-      LLVMBuildFAdd(builder, leftValues, rightValues, "vector_sum"),
-      destinationAddress);
+      vectorSum, destinationAddress);
   LLVMValueRef nextVectorIndex =
       LLVMBuildAdd(builder, vectorIndex, width, "next_vector_index");
   LLVMBuildBr(builder, vectorCheck);
@@ -437,10 +481,24 @@ JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
       LLVMBuildLoad2(builder, doubleType, scalarLeft, "left_value");
   LLVMValueRef rightValue =
       LLVMBuildLoad2(builder, doubleType, scalarRight, "right_value");
-  LLVMPositionBuilderAtEnd(builder, scalarBody);
+  LLVMValueRef scalarSum;
+  if (fusedMultiplyAdd) {
+    LLVMValueRef destinationValue =
+        LLVMBuildLoad2(builder, doubleType, scalarDestination,
+            "destination_value");
+    scalarSum = destinationValue;
+    for (unsigned repetition = 0; repetition < 8; repetition++) {
+      scalarSum = LLVMBuildFAdd(builder,
+          LLVMBuildFMul(builder, scalarSum, leftValue,
+              "scalar_product"),
+          rightValue, "scalar_fma");
+    }
+  } else {
+    scalarSum = LLVMBuildFAdd(builder, leftValue, rightValue,
+        "scalar_sum");
+  }
   LLVMBuildStore(builder,
-      LLVMBuildFAdd(builder, leftValue, rightValue, "scalar_sum"),
-      scalarDestination);
+      scalarSum, scalarDestination);
   LLVMValueRef nextScalarIndex = LLVMBuildAdd(builder, scalarIndex,
       LLVMConstInt(i64, 1, false), "next_scalar_index");
   LLVMBuildBr(builder, scalarCheck);
@@ -484,4 +542,14 @@ JitVectorKernel* jitCompileVectorAdd(JitState* jit) {
       uint64_t))(uintptr_t)address;
   kernel->vectorWidth = vectorWidth;
   return kernel;
+}
+
+JitVectorKernel* jitCompileVectorAddWidth(JitState* jit,
+    unsigned vectorWidth) {
+  return jitCompileVectorKernelWidth(jit, vectorWidth, false);
+}
+
+JitVectorKernel* jitCompileVectorFmaWidth(JitState* jit,
+    unsigned vectorWidth) {
+  return jitCompileVectorKernelWidth(jit, vectorWidth, true);
 }

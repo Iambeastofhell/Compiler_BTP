@@ -22,6 +22,8 @@ LLVM_CFLAGS  := $(shell llvm-config --cflags)
 LLVM_LDFLAGS := $(shell llvm-config --ldflags)
 LLVM_LIBS    := $(shell llvm-config --libs core executionengine orcjit native)
 LLVM_SYSTEM_LIBS := $(shell llvm-config --system-libs)
+# Static LLVM packages do not always report the C++ runtime dependency.
+LLVM_SYSTEM_LIBS += -lstdc++ -pthread
 
 # Ensure path values don't start with "./", but end with a '/'.
 no_dot_slash_but_end_slash = $(patsubst ./%,%,$(1:/=)/)
@@ -218,6 +220,7 @@ jit-bench: build/release/jit_bench
 .PHONY: jit-vector-bench
 jit-vector-bench: MODE=release
 jit-vector-bench: build/release/jit_vector_bench
+	@echo "	AVX benchmarks: memory-bound add and compute-bound FMA, no-AVX vs host vector"
 	./build/release/jit_vector_bench --filter Vector
 
 # Build main target.

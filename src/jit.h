@@ -22,10 +22,15 @@ typedef struct {
 } JitVectorKernel;
 
 JitState* jitCreate(void);
+JitState* jitCreateNoAvx(void);
 void jitFree(JitState* jit);
 bool jitHasHostFeature(const JitState* jit, const char* feature);
 JitLoop* jitCompileLoop(JitState* jit, Chunk* chunk, size_t header,
     size_t backEdge);
+JitVectorKernel* jitCompileVectorAddWidth(JitState* jit,
+    unsigned vectorWidth);
 JitVectorKernel* jitCompileVectorAdd(JitState* jit);
+JitVectorKernel* jitCompileVectorFmaWidth(JitState* jit,
+    unsigned vectorWidth);
 
 #endif
