@@ -1,15 +1,18 @@
 #include "jit.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "ubench.h"
 
 #define ELEMENT_COUNT (1u << 24)
 #define HOST_VECTOR_WIDTH UINT_MAX
 #define FMA_REPETITIONS 8
+#define MATRIX_DIMENSION 128
 
 static double* destination;
 static double* left;
@@ -18,6 +21,18 @@ static JitState* jit;
 static JitVectorKernel* vectorKernel;
 static volatile double checksum;
 static bool reportedHost;
+
+static void matrixMultiply(double* output, const double* left,
+    const double* right, size_t dimension) {
+  for (size_t i = 0; i < dimension; i++) {
+    for (size_t k = 0; k < dimension; k++) {
+      for (size_t j = 0; j < dimension; j++) {
+        output[i * dimension + j] +=
+            left[i * dimension + k] * right[k * dimension + j];
+      }
+    }
+  }
+}
 
 static double* allocateAligned(size_t count) {
   void* memory = NULL;
@@ -155,6 +170,62 @@ UBENCH_EX(FMA, LLVMHostVector) {
     checksum += destination[ELEMENT_COUNT / 2];
   }
   teardown();
+}
+
+UBENCH_EX(Matrix, ScalarC) {
+  size_t elements = MATRIX_DIMENSION * MATRIX_DIMENSION;
+  double* output = allocateAligned(elements);
+  double* leftMatrix = allocateAligned(elements);
+  double* rightMatrix = allocateAligned(elements);
+  for (size_t i = 0; i < elements; i++) {
+    output[i] = 0.0;
+    leftMatrix[i] = (double)(i % 17) * 0.03125;
+    rightMatrix[i] = (double)(i % 23) * 0.015625;
+  }
+  while (ubench_do_benchmark(ubench_run_state) > 0) {
+    memset(output, 0, elements * sizeof(double));
+    matrixMultiply(output, leftMatrix, rightMatrix, MATRIX_DIMENSION);
+    checksum += output[MATRIX_DIMENSION + 3];
+  }
+  free(output);
+  free(leftMatrix);
+  free(rightMatrix);
+}
+
+UBENCH_EX(Matrix, LLVMJIT) {
+  size_t elements = MATRIX_DIMENSION * MATRIX_DIMENSION;
+  double* output = allocateAligned(elements);
+  double* leftMatrix = allocateAligned(elements);
+  double* rightMatrix = allocateAligned(elements);
+  double* expected = allocateAligned(elements);
+  for (size_t i = 0; i < elements; i++) {
+    output[i] = 0.0;
+    expected[i] = 0.0;
+    leftMatrix[i] = (double)(i % 17) * 0.03125;
+    rightMatrix[i] = (double)(i % 23) * 0.015625;
+  }
+  JitState* matrixJit = jitCreate();
+  assert(matrixJit != NULL);
+  JitMatrixKernel* matrixKernel =
+      jitCompileMatrixMultiply(matrixJit);
+  assert(matrixKernel != NULL);
+  matrixMultiply(expected, leftMatrix, rightMatrix, MATRIX_DIMENSION);
+  matrixKernel->entry(output, leftMatrix, rightMatrix, MATRIX_DIMENSION);
+  for (size_t i = 0; i < elements; i++) {
+    assert(fabs(output[i] - expected[i]) < 1e-12);
+  }
+  memset(output, 0, elements * sizeof(double));
+  while (ubench_do_benchmark(ubench_run_state) > 0) {
+    memset(output, 0, elements * sizeof(double));
+    matrixKernel->entry(output, leftMatrix, rightMatrix, MATRIX_DIMENSION);
+    checksum += output[MATRIX_DIMENSION + 3];
+  }
+  free(matrixKernel);
+  jitFree(matrixJit);
+  free(output);
+  free(leftMatrix);
+  free(rightMatrix);
+  free(expected);
 }
 
 UBENCH_MAIN();

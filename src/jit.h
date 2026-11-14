@@ -21,6 +21,11 @@ typedef struct {
   unsigned vectorWidth;
 } JitVectorKernel;
 
+typedef struct {
+  void (*entry)(double* destination, const double* left,
+      const double* right, uint64_t dimension);
+} JitMatrixKernel;
+
 JitState* jitCreate(void);
 JitState* jitCreateNoAvx(void);
 void jitFree(JitState* jit);
@@ -32,5 +37,6 @@ JitVectorKernel* jitCompileVectorAddWidth(JitState* jit,
 JitVectorKernel* jitCompileVectorAdd(JitState* jit);
 JitVectorKernel* jitCompileVectorFmaWidth(JitState* jit,
     unsigned vectorWidth);
+JitMatrixKernel* jitCompileMatrixMultiply(JitState* jit);
 
 #endif

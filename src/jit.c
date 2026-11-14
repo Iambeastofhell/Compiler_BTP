@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <llvm-c/Core.h>
+#include <llvm-c/Analysis.h>
 #include <llvm-c/ExecutionEngine.h>
 #include <llvm-c/LLJIT.h>
 #include <llvm-c/Orc.h>
@@ -552,4 +553,172 @@ JitVectorKernel* jitCompileVectorAddWidth(JitState* jit,
 JitVectorKernel* jitCompileVectorFmaWidth(JitState* jit,
     unsigned vectorWidth) {
   return jitCompileVectorKernelWidth(jit, vectorWidth, true);
+}
+
+JitMatrixKernel* jitCompileMatrixMultiply(JitState* jit) {
+  if (jit == NULL) {
+    return NULL;
+  }
+
+  char name[32];
+  snprintf(name, sizeof(name), "clox_matrix_multiply_%u", jit->nextId++);
+  LLVMContextRef context = LLVMContextCreate();
+  LLVMOrcThreadSafeContextRef threadSafeContext =
+      LLVMOrcCreateNewThreadSafeContextFromLLVMContext(context);
+  LLVMModuleRef module =
+      LLVMModuleCreateWithNameInContext(name, context);
+  char* triple = LLVMGetDefaultTargetTriple();
+  LLVMSetTarget(module, triple);
+  LLVMDisposeMessage(triple);
+  LLVMTargetDataRef targetData =
+      LLVMCreateTargetDataLayout(jit->targetMachine);
+  LLVMSetModuleDataLayout(module, targetData);
+  LLVMDisposeTargetData(targetData);
+
+  LLVMTypeRef i64 = LLVMInt64TypeInContext(context);
+  LLVMTypeRef doubleType = LLVMDoubleTypeInContext(context);
+  LLVMTypeRef doublePointer = LLVMPointerType(doubleType, 0);
+  LLVMTypeRef parameters[] = {doublePointer, doublePointer,
+    doublePointer, i64};
+  LLVMTypeRef functionType = LLVMFunctionType(
+      LLVMVoidTypeInContext(context), parameters, 4, false);
+  LLVMValueRef function = LLVMAddFunction(module, name, functionType);
+  LLVMBuilderRef builder = LLVMCreateBuilderInContext(context);
+
+  LLVMBasicBlockRef entry =
+      LLVMAppendBasicBlockInContext(context, function, "entry");
+  LLVMBasicBlockRef iCheck =
+      LLVMAppendBasicBlockInContext(context, function, "i_check");
+  LLVMBasicBlockRef iBody =
+      LLVMAppendBasicBlockInContext(context, function, "i_body");
+  LLVMBasicBlockRef kCheck =
+      LLVMAppendBasicBlockInContext(context, function, "k_check");
+  LLVMBasicBlockRef kBody =
+      LLVMAppendBasicBlockInContext(context, function, "k_body");
+  LLVMBasicBlockRef jCheck =
+      LLVMAppendBasicBlockInContext(context, function, "j_check");
+  LLVMBasicBlockRef jBody =
+      LLVMAppendBasicBlockInContext(context, function, "j_body");
+  LLVMBasicBlockRef done =
+      LLVMAppendBasicBlockInContext(context, function, "done");
+
+  LLVMValueRef destination = LLVMGetParam(function, 0);
+  LLVMValueRef left = LLVMGetParam(function, 1);
+  LLVMValueRef right = LLVMGetParam(function, 2);
+  LLVMValueRef dimension = LLVMGetParam(function, 3);
+  LLVMValueRef zero = LLVMConstInt(i64, 0, false);
+  LLVMValueRef one = LLVMConstInt(i64, 1, false);
+
+  LLVMPositionBuilderAtEnd(builder, entry);
+  LLVMBuildBr(builder, iCheck);
+
+  LLVMPositionBuilderAtEnd(builder, iCheck);
+  LLVMValueRef i = LLVMBuildPhi(builder, i64, "i");
+  LLVMAddIncoming(i, &zero, &entry, 1);
+  LLVMValueRef hasI = LLVMBuildICmp(builder, LLVMIntULT, i, dimension,
+      "has_i");
+  LLVMBuildCondBr(builder, hasI, iBody, done);
+
+  LLVMPositionBuilderAtEnd(builder, iBody);
+  LLVMBuildBr(builder, kCheck);
+
+  LLVMPositionBuilderAtEnd(builder, kCheck);
+  LLVMValueRef k = LLVMBuildPhi(builder, i64, "k");
+  LLVMAddIncoming(k, &zero, &iBody, 1);
+  LLVMValueRef nextI = LLVMBuildAdd(builder, i, one, "next_i");
+  LLVMValueRef hasK = LLVMBuildICmp(builder, LLVMIntULT, k, dimension,
+      "has_k");
+  LLVMBuildCondBr(builder, hasK, kBody, iCheck);
+
+  LLVMPositionBuilderAtEnd(builder, kBody);
+  LLVMBuildBr(builder, jCheck);
+
+  LLVMPositionBuilderAtEnd(builder, jCheck);
+  LLVMValueRef j = LLVMBuildPhi(builder, i64, "j");
+  LLVMAddIncoming(j, &zero, &kBody, 1);
+  LLVMValueRef nextK = LLVMBuildAdd(builder, k, one, "next_k");
+  LLVMValueRef hasJ = LLVMBuildICmp(builder, LLVMIntULT, j, dimension,
+      "has_j");
+  LLVMBuildCondBr(builder, hasJ, jBody, kCheck);
+
+  LLVMPositionBuilderAtEnd(builder, jBody);
+  LLVMValueRef iTimesN = LLVMBuildMul(builder, i, dimension, "i_times_n");
+  LLVMValueRef kTimesN = LLVMBuildMul(builder, k, dimension, "k_times_n");
+  LLVMValueRef cIndex = LLVMBuildAdd(builder, iTimesN, j, "c_index");
+  LLVMValueRef aIndex = LLVMBuildAdd(builder, iTimesN, k, "a_index");
+  LLVMValueRef bIndex = LLVMBuildAdd(builder, kTimesN, j, "b_index");
+  LLVMValueRef cAddress = LLVMBuildGEP2(builder, doubleType, destination,
+      &cIndex, 1, "c_address");
+  LLVMValueRef aAddress = LLVMBuildGEP2(builder, doubleType, left,
+      &aIndex, 1, "a_address");
+  LLVMValueRef bAddress = LLVMBuildGEP2(builder, doubleType, right,
+      &bIndex, 1, "b_address");
+  LLVMValueRef cValue =
+      LLVMBuildLoad2(builder, doubleType, cAddress, "c_value");
+  LLVMValueRef aValue =
+      LLVMBuildLoad2(builder, doubleType, aAddress, "a_value");
+  LLVMValueRef bValue =
+      LLVMBuildLoad2(builder, doubleType, bAddress, "b_value");
+  LLVMBuildStore(builder,
+      LLVMBuildFAdd(builder, cValue,
+          LLVMBuildFMul(builder, aValue, bValue, "product"), "sum"),
+      cAddress);
+  LLVMValueRef nextJ = LLVMBuildAdd(builder, j, one, "next_j");
+  LLVMBuildBr(builder, jCheck);
+  LLVMAddIncoming(j, &nextJ, &jBody, 1);
+
+  LLVMAddIncoming(k, &nextK, &jCheck, 1);
+
+  LLVMPositionBuilderAtEnd(builder, iCheck);
+  LLVMAddIncoming(i, &nextI, &kCheck, 1);
+
+  LLVMPositionBuilderAtEnd(builder, done);
+  LLVMBuildRetVoid(builder);
+  LLVMDisposeBuilder(builder);
+
+  char* verificationError = NULL;
+  if (LLVMVerifyModule(module, LLVMReturnStatusAction,
+      &verificationError) != 0) {
+    fprintf(stderr, "Matrix JIT verification error: %s\n",
+        verificationError);
+    LLVMDisposeMessage(verificationError);
+    LLVMDisposeModule(module);
+    LLVMOrcDisposeThreadSafeContext(threadSafeContext);
+    return NULL;
+  }
+  LLVMDisposeMessage(verificationError);
+
+  LLVMPassBuilderOptionsRef passOptions =
+      LLVMCreatePassBuilderOptions();
+  LLVMErrorRef passError = LLVMRunPasses(module, "default<O3>",
+      jit->targetMachine, passOptions);
+  LLVMDisposePassBuilderOptions(passOptions);
+  if (passError != NULL) {
+    reportError(passError);
+    return NULL;
+  }
+
+  LLVMOrcThreadSafeModuleRef threadSafeModule =
+      LLVMOrcCreateNewThreadSafeModule(module, threadSafeContext);
+  LLVMOrcJITDylibRef dylib = LLVMOrcLLJITGetMainJITDylib(jit->lljit);
+  LLVMErrorRef error =
+      LLVMOrcLLJITAddLLVMIRModule(jit->lljit, dylib, threadSafeModule);
+  if (error != NULL) {
+    reportError(error);
+    return NULL;
+  }
+  LLVMOrcExecutorAddress address;
+  error = LLVMOrcLLJITLookup(jit->lljit, &address, name);
+  if (error != NULL) {
+    reportError(error);
+    return NULL;
+  }
+
+  JitMatrixKernel* kernel = calloc(1, sizeof(*kernel));
+  if (kernel == NULL) {
+    return NULL;
+  }
+  kernel->entry = (void (*)(double*, const double*, const double*,
+      uint64_t))(uintptr_t)address;
+  return kernel;
 }
