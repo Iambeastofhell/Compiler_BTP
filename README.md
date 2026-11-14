@@ -103,3 +103,13 @@ make MODE=release jit-vector-bench
 make MODE=debug test
 make MODE=release build
 ```
+
+## Matrix multiplication benchmark
+
+The runtime JIT also includes a 128x128 matrix-multiplication benchmark. In
+one run, the LLVM kernel took 147.730 us compared with 186.410 us for the
+scalar C version, an improvement of about 20.8%.
+
+```bash
+./build/release/jit_vector_bench --filter=Matrix.*
+```
