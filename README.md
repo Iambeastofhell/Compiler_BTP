@@ -1,7 +1,30 @@
 # CloX
 
-CloX is a C implementation of the Lox bytecode interpreter with adaptive VM
-optimizations and an experimental LLVM-backed native JIT.
+CloX is a C implementation of the Lox bytecode interpreter. We added runtime
+optimizations and an experimental LLVM-based JIT.
+
+For more detail, see the [project presentation](PRESENTATION.md).
+
+## Work from cache to native code
+
+This diagram shows the main steps in the project:
+
+```mermaid
+flowchart LR
+    A[Monomorphic property cache] --> B[Four-entry polymorphic cache]
+    B --> C[Fast direct method calls]
+    C --> D[Per-bytecode-site profiling]
+    D --> E[Compile-time constant folding]
+    E --> F[Guarded numeric specialization]
+    F --> G[Hot loop detection]
+    G --> H[LLVM ORC native JIT]
+    H --> I[Host-specific code generation]
+    I --> J[AVX and FMA kernels]
+    J --> K[Matrix multiplication JIT]
+```
+
+The VM keeps a safe interpreter path. If an optimization cannot handle the
+code or its assumptions are wrong, execution continues in the interpreter.
 
 ## Build
 
@@ -18,7 +41,7 @@ make MODE=release
 ```
 
 `llvm-config` supplies the include and library flags used by the Makefile.
-LLVM is a system dependency; it is not vendored in this repository.
+LLVM is a system dependency. It is not included in this repository.
 
 ## Run a Lox program
 
@@ -26,75 +49,110 @@ LLVM is a system dependency; it is not vendored in this repository.
 ./build/release/clox path/to/program.lox
 ```
 
-## Current JIT support
+## Runtime optimizations
 
-CloX initially interprets all bytecode. It counts backward loop edges and,
-after a loop becomes hot, asks LLVM ORC LLJIT to generate native machine code.
-The current prototype compiles only a restricted numeric local-loop shape:
+- The property cache grew from one entry to four entries. It can remember
+  property results for more than one class.
+- Hot direct method calls reuse a cached method and avoid creating a temporary
+  bound method.
+- The VM counts executions for each bytecode location. This helps it find hot
+  code.
+- The compiler folds safe constant expressions before the program runs.
+- The VM uses guarded numeric instructions for code that usually works with
+  numbers. It returns to the normal instruction if a guard fails.
 
-```lox
-fun hotLoop() {
-  var i = 0;
-  var sum = 0;
-  while (i < 20000000) {
-    sum = sum + i;
-    i = i + 1;
-  }
-  return sum;
-}
-```
+## VM benchmark
 
-Unsupported bytecode remains in the interpreter. The JIT does not yet cover
-the whole language: strings, objects, closures, arbitrary calls, dynamic
-property access, and general deoptimization are not compiled natively.
+The benchmark runs the same workload with different settings. Each sample
+uses a fresh VM. Times are from one run and may change with the machine and
+system load.
 
-## Run the JIT benchmark
+| Configuration | Constant folding | Method cache | Numeric specialization |
+| --- | --- | --- | --- |
+| `off` | Off | Off | Off |
+| `cache` | On | On | Off |
+| `types` | On | Off | On |
+| `all` | On | On | On |
 
-Build and run the interpreter-versus-native-loop comparison:
+| Configuration | Mean time | Speedup against all off |
+| --- | ---: | ---: |
+| All optimizations off | 97.602 ms | 0.00% |
+| Method cache only | 92.728 ms | 4.99% |
+| Numeric specialization only | 86.244 ms | 11.64% |
+| All optimizations on | 86.886 ms | 10.98% |
+
+The best result in this workload was about 11% faster than the version with
+all optimizations off. Numeric specialization helped most because the
+workload has a large numeric loop.
+
+## LLVM native JIT
+
+The VM counts backward loop edges. When a loop becomes hot, the JIT tries to
+compile a restricted numeric loop with LLVM. LLVM ORC LLJIT generates the
+machine code for supported loops. Other code stays in the interpreter.
+
+The current JIT does not compile the whole language. Strings, objects,
+closures, arbitrary calls, and dynamic property access still use the
+interpreter.
+
+Build and run the warmed JIT benchmark:
 
 ```bash
 make MODE=release jit-bench
-```
-
-Or run the built benchmark directly:
-
-```bash
 ./build/release/jit_bench --filter=JIT.*
 ```
 
-The output contains three workloads:
+| Configuration | Mean time |
+| --- | ---: |
+| `JIT.Baseline` | 516.535 ms |
+| `JIT.AdaptiveInterpreter` | 476.587 ms |
+| `JIT.NativeLoop` | 554.588 ms |
 
-- `JIT.Baseline`: caches, numeric specialization, and native JIT disabled
-- `JIT.AdaptiveInterpreter`: existing runtime optimizations enabled, native JIT disabled
-- `JIT.NativeLoop`: existing runtime optimizations and LLVM native compilation enabled
+The adaptive interpreter was about 7.7% faster than the baseline in this run.
+The early native loop was slower than both. This is a baseline for more work,
+not a speedup claim.
 
-The benchmark compiles and warms the function before timed samples. The
-workload then invokes the same hot loop repeatedly, so the reported native
-result measures warmed execution rather than LLVM initialization and first
-compilation. This is a comparison of the current prototype; it is not yet a
-full-language or production-quality JIT benchmark.
+The JIT uses the host target, CPU features, and data layout when it builds
+machine code. It also runs LLVM's `O3` optimization pipeline.
 
-The JIT now configures LLVM with the detected host target, CPU features, native
-data layout, and an `O3` pass pipeline before handing modules to ORC. This keeps
-bytecode recognition and VM fallback independent from target-specific code
-generation, so later machine-dependent optimizations can be added at the LLVM
-backend boundary. On the current benchmark, the prototype is still slower than
-the adaptive interpreter; this is an investigation baseline, not a claimed
-speedup.
+## Vector and matrix benchmarks
 
-## AVX benchmark
+The vector benchmark compares scalar code with LLVM code that uses the host
+vector features. These results came from a machine with AVX-512.
 
-The vector benchmark compares no-AVX scalar code with an LLVM kernel compiled
-for the host. On the AVX-512 machine used for testing, the memory-bound add
-workload was slower with 512-bit vectors (45.5 ms versus 37.0 ms for the
-scalar controls). The compute-bound FMA workload was faster: 51.5 ms with the
-AVX-512 kernel versus 111.1 ms for LLVM scalar and 114.1 ms for scalar C.
+| Vector addition kernel | Mean time |
+| --- | ---: |
+| `Vector.ScalarC` | 36.482 ms |
+| `Vector.LLVMScalar` | 36.938 ms |
+| `Vector.LLVMHostVector` | 45.467 ms |
 
-Run it with:
+The vector kernel was slower for vector addition. This workload moves a lot
+of data and does little work for each value.
+
+| FMA kernel | Mean time |
+| --- | ---: |
+| `FMA.ScalarC` | 111.144 ms |
+| `FMA.LLVMScalar` | 114.105 ms |
+| `FMA.LLVMHostVector` | 51.511 ms |
+
+The AVX-512 kernel was about 54% faster for this compute-heavy FMA workload.
+The result shows that vector code can help some workloads, but not all.
+
+The matrix benchmark checks every output before timing a 128x128 matrix:
+
+| Matrix kernel | Mean time |
+| --- | ---: |
+| `Matrix.ScalarC` | 186.410 us |
+| `Matrix.LLVMJIT` | 147.730 us |
+
+The LLVM JIT kernel was about 20.8% faster than scalar C in this run.
+
+Run the vector and matrix benchmarks with:
 
 ```bash
 make MODE=release jit-vector-bench
 ./build/release/jit_vector_bench --filter=FMA.*
+./build/release/jit_vector_bench --filter=Matrix.*
 ```
 
 ## Tests
@@ -102,14 +160,4 @@ make MODE=release jit-vector-bench
 ```bash
 make MODE=debug test
 make MODE=release build
-```
-
-## Matrix multiplication benchmark
-
-The runtime JIT also includes a 128x128 matrix-multiplication benchmark. In
-one run, the LLVM kernel took 147.730 us compared with 186.410 us for the
-scalar C version, an improvement of about 20.8%.
-
-```bash
-./build/release/jit_vector_bench --filter=Matrix.*
 ```
