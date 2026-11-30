@@ -12,6 +12,8 @@ void initChunk(Chunk* chunk) {
   chunk->code = NULL;
   chunk->lines = NULL;
   chunk->executionCounts = NULL;
+  chunk->hotLoopHeaders = NULL;
+  chunk->jitLoops = NULL;
   chunk->propertyCaches = NULL;
   chunk->leftTypes = NULL;
   chunk->rightTypes = NULL;
@@ -22,6 +24,11 @@ void freeChunk(GC* gc, Chunk* chunk) {
   FREE_ARRAY(gc, uint8_t, chunk->code, chunk->capacity);
   FREE_ARRAY(gc, int, chunk->lines, chunk->capacity);
   FREE_ARRAY(gc, uint64_t, chunk->executionCounts, chunk->capacity);
+  FREE_ARRAY(gc, uint8_t, chunk->hotLoopHeaders, chunk->capacity);
+  for (int i = 0; i < chunk->capacity; i++) {
+    free(chunk->jitLoops[i]);
+  }
+  FREE_ARRAY(gc, void*, chunk->jitLoops, chunk->capacity);
   FREE_ARRAY(gc, PropertyCache, chunk->propertyCaches, chunk->capacity);
   FREE_ARRAY(gc, TypeFeedback, chunk->leftTypes, chunk->capacity);
   FREE_ARRAY(gc, TypeFeedback, chunk->rightTypes, chunk->capacity);
@@ -39,8 +46,16 @@ void writeChunk(GC* gc, Chunk* chunk, uint8_t byte, int line) {
         GROW_ARRAY(gc, int, chunk->lines, oldCapacity, newCapacity);
     chunk->executionCounts = GROW_ARRAY(gc, uint64_t,
         chunk->executionCounts, oldCapacity, newCapacity);
+    chunk->hotLoopHeaders = GROW_ARRAY(gc, uint8_t,
+        chunk->hotLoopHeaders, oldCapacity, newCapacity);
+    chunk->jitLoops = GROW_ARRAY(gc, void*, chunk->jitLoops,
+        oldCapacity, newCapacity);
     memset(chunk->executionCounts + oldCapacity, 0,
         (size_t)(newCapacity - oldCapacity) * sizeof(uint64_t));
+    memset(chunk->hotLoopHeaders + oldCapacity, 0,
+        (size_t)(newCapacity - oldCapacity) * sizeof(uint8_t));
+    memset(chunk->jitLoops + oldCapacity, 0,
+        (size_t)(newCapacity - oldCapacity) * sizeof(void*));
     chunk->propertyCaches = GROW_ARRAY(gc, PropertyCache,
         chunk->propertyCaches, oldCapacity, newCapacity);
     chunk->leftTypes = GROW_ARRAY(gc, TypeFeedback, chunk->leftTypes,

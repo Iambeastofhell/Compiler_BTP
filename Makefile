@@ -18,6 +18,13 @@ header_dir = $(src_dir)
 # Each mode makes its own sub-directory under this one.
 build_dir = build/
 
+LLVM_CFLAGS  := $(shell llvm-config --cflags)
+LLVM_LDFLAGS := $(shell llvm-config --ldflags)
+LLVM_LIBS    := $(shell llvm-config --libs core executionengine orcjit native)
+LLVM_SYSTEM_LIBS := $(shell llvm-config --system-libs)
+# Static LLVM packages do not always report the C++ runtime dependency.
+LLVM_SYSTEM_LIBS += -lstdc++ -pthread
+
 # Ensure path values don't start with "./", but end with a '/'.
 no_dot_slash_but_end_slash = $(patsubst ./%,%,$(1:/=)/)
 override src_dir    := $(call no_dot_slash_but_end_slash,$(src_dir))
@@ -65,22 +72,22 @@ mode_dir = $(build_dir)$(MODE)/
 ifeq ($(MODE),debug)
   CFLAGS     = -Wall -Wextra -Og -g -fsanitize=address -fsanitize=undefined -fno-omit-frame-pointer
   LDFLAGS    = -Og -g -fsanitize=address -fsanitize=undefined
-  LDLIBS     = -lm
-  TESTLDLIBS = -lm
+  LDLIBS     = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
+  TESTLDLIBS = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
 
 # "release" mode settings.
 else ifeq ($(MODE),release)
   CFLAGS     = -Wall -Wextra -O3 -flto -march=native
   LDFLAGS    = -O3 -flto -march=native
-  LDLIBS     = -lm
-  TESTLDLIBS = -lm
+  LDLIBS     = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
+  TESTLDLIBS = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
 
 # "coverage" mode settings.
 else ifeq ($(MODE),coverage)
   CFLAGS     = -Wall -Wextra -Og -g -fsanitize=address -fno-omit-frame-pointer --coverage
   LDFLAGS    = -Og -g -fsanitize=address --coverage
-  LDLIBS     = -lm
-  TESTLDLIBS = -lm
+  LDLIBS     = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
+  TESTLDLIBS = -lm $(LLVM_LDFLAGS) $(LLVM_LIBS) $(LLVM_SYSTEM_LIBS)
   GCOVR      = gcovr -e "$(header_dir)utest.h" -e "$(header_dir)ubench.h" -e "$(header_dir)linenoise.h" -e "$(src_dir)linenoise.c"
   report_dir = $(mode_dir)gcovr/
   report_loc = $(report_dir)report.html
@@ -205,6 +212,17 @@ compare:
 	  printf '%-10s %-14s %-12s\n' "$$mode" "$$mean" "$$speedup"; \
 	done < "$$results"; \
 
+.PHONY: jit-bench
+jit-bench: MODE=release
+jit-bench: build/release/jit_bench
+	./build/release/jit_bench --filter=JIT.*
+
+.PHONY: jit-vector-bench
+jit-vector-bench: MODE=release
+jit-vector-bench: build/release/jit_vector_bench
+	@echo "	AVX benchmarks: memory-bound add and compute-bound FMA, no-AVX vs host vector"
+	./build/release/jit_vector_bench --filter=Vector.*
+
 # Build main target.
 .PHONY: build
 build: $(main_target)
@@ -306,7 +324,7 @@ $(tests): %:
 # Link benchmark binaries.
 # The %^ dependency lists are in the auto-generated $(bench_link_deps) files.
 $(benches): %:
-	$(CC) $(LDFLAGS) -o $@ $^ -lm
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # Ensure build directories exist for targets, objs and deps.
 $(main_target) $(tests): | $(mode_dir)
@@ -318,7 +336,7 @@ $(mode_dir) $(objs_dir) $(deps_dir):
 # Compile $(objs_dir)*.o objects from each $(src_dir)*.c source file.
 # $(main_obj) depends on $(version_mk); leave it out of the link command.
 $(c_objs): $(objs_dir)%.o: $(src_dir)%.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $(filter-out $(version_mk),$<)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LLVM_CFLAGS) -c -o $@ $(filter-out $(version_mk),$<)
 
 # Depend on and include version for $(main_obj).
 $(main_obj): $(version_mk)
